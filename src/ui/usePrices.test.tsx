@@ -119,10 +119,12 @@ describe('usePrices', () => {
     setNavigatorOnline(false);
     const { result } = renderHook(() => usePrices(ID), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(2 * MINUTE);
     });
-    expect(result.current).toMatchObject({ status: 'idle', set: null, fetchedAt: null, offline: true });
+    await waitFor(() => expect(result.current).toMatchObject({ status: 'idle', set: null, fetchedAt: null, offline: true }));
     expect(backend.priceCalls).toEqual([]);
   });
 
@@ -134,6 +136,8 @@ describe('usePrices', () => {
     setNavigatorOnline(false);
     const { result } = renderHook(() => usePrices(ID), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     const expiry = Date.parse(fetchedAt) + 6 * HOUR;
     // Still showing a moment before the 6 hours are up.
     await act(async () => {
@@ -144,8 +148,8 @@ describe('usePrices', () => {
     await act(async () => {
       vi.advanceTimersByTime(expiry - Date.now());
     });
+    await waitFor(() => expect(result.current).toMatchObject({ status: 'idle', set: null, offline: true }));
     expect(Date.now() - expiry).toBeLessThan(MINUTE / 2);
-    expect(result.current).toMatchObject({ status: 'idle', set: null, offline: true });
   });
 
   it('a price that went stale without signal is asked for again when signal returns', async () => {
@@ -155,10 +159,12 @@ describe('usePrices', () => {
     setNavigatorOnline(false);
     const { result } = renderHook(() => usePrices(ID), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(2 * MINUTE);
     });
-    expect(result.current.status).toBe('idle');
+    await waitFor(() => expect(result.current.status).toBe('idle'));
     backend.online = true;
     setNavigatorOnline(true);
     backend.priceSets.set(ID, priceSet({ 'VG+': 30 }));
@@ -184,6 +190,8 @@ describe('usePrices', () => {
     const { result } = renderHook(() => usePrices(ID), { wrapper });
     await waitFor(() => expect(calls).toBe(1));
     expect(result.current.set?.grades['VG+']).toBe(22);
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(2 * MINUTE);
     });

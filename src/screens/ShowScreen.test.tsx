@@ -301,8 +301,12 @@ describe('ShowScreen', () => {
       await db.records.put(shelved('o1', { artist: 'Owned', title: 'Only' }));
       renderShow();
       await screen.findByRole('heading', { name: 'At the show' });
-      await new Promise((r) => setTimeout(r, 30));
       expect(screen.queryByText('Not ready for the sale')).toBeNull();
+      // Proof the line is listening: a want brings it, and with the want gone it goes again.
+      await db.records.put(shelved('w1', { status: 'wanted', artist: 'John Coltrane', title: 'Ascension' }));
+      expect(await screen.findByText('Not ready for the sale')).toBeInTheDocument();
+      await db.records.delete('w1');
+      await waitFor(() => expect(screen.queryByText('Not ready for the sale')).toBeNull());
       expect(screen.queryByRole('button', { name: 'Get ready' })).toBeNull();
     });
   });

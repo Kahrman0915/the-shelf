@@ -105,10 +105,12 @@ describe('PressingPriceScreen', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     renderScreen({ found: WALTZ, buyable: true });
     expect(await screen.findByText('$35 for VG+')).toBeInTheDocument();
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(30_000);
     });
-    expect(screen.queryByText('$35 for VG+')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('$35 for VG+')).toBeNull());
     expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();
     // Not on the shelf, so Get ready couldn't have fetched it.
     expect(screen.queryByText('Next time, tap Get ready before the sale.')).toBeNull();

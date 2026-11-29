@@ -207,10 +207,12 @@ describe('PriceCheck', () => {
     setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
     expect(await screen.findByText('$8 for VG+')).toBeInTheDocument();
     expect(screen.queryByText('~$20 – $30')).toBeNull();
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(2 * 60_000);
     });
-    expect(screen.queryByText('$8 for VG+')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('$8 for VG+')).toBeNull());
     expect(screen.queryByText('Pay up to')).toBeNull();
     expect(await screen.findByText('~$20 – $30')).toBeInTheDocument();
     expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();

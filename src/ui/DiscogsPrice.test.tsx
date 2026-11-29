@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -168,10 +168,12 @@ describe('DiscogsPrice', () => {
     setNavigatorOnline(false);
     const { onUnavailable } = setup({ getReadyHint: true });
     expect(await screen.findByText('$22 for VG+')).toBeInTheDocument();
+    // Let the price's expiry timers register before the clock moves.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(Date.parse(fetchedAt) + 6 * 60 * 60_000 - Date.now());
     });
-    expect(screen.queryByText('$22 for VG+')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('$22 for VG+')).toBeNull());
     expect(screen.queryByText('Pay up to')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Prices by grade' })).toBeNull();
     expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();
