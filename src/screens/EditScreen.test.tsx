@@ -98,6 +98,23 @@ describe('EditScreen', () => {
     expect((await db.records.get(ID))?.year).toBe(1967);
   });
 
+  it('with Keep track of what I paid off, hides Price paid and a save sends no pricePaid', async () => {
+    await db.members.put({ shelfId: SHELF, userId: ME, role: 'owner', displayName: 'Kahrman', tracksSpending: false });
+    await db.records.put(record({ pricePaid: 15 }));
+    renderEdit();
+    await screen.findByRole('heading', { name: 'Edit' });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Price paid' })).toBeNull());
+    await userEvent.clear(box('Title'));
+    await userEvent.type(box('Title'), 'Meditations');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('img', { name: 'Poster for John Coltrane, Meditations' })).toBeInTheDocument();
+    const sent = await db.outbox.toArray();
+    expect(sent).toHaveLength(1);
+    expect(Object.keys(sent[0].fields)).toEqual(['title']);
+    expect(sent[0].fields).not.toHaveProperty('pricePaid');
+    expect((await db.records.get(ID))?.pricePaid).toBe(15);
+  });
+
   it('changing a field and back saves nothing and asks nothing', async () => {
     await db.records.put(record());
     const first = renderEdit();
