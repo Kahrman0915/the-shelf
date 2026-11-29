@@ -19,7 +19,15 @@ describe('FakeBackend', () => {
     expect(await b.hasProfile(K)).toBe(false);
     const shelf = await b.bootstrap('Kahrman');
     expect(await b.hasProfile(K)).toBe(true);
-    expect(await b.members(shelf)).toEqual([{ shelfId: shelf, userId: K, role: 'owner', displayName: 'Kahrman' }]);
+    expect(await b.members(shelf)).toEqual([{ shelfId: shelf, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }]);
+  });
+
+  it('keeps who tracks spending, and goes without signal like any write', async () => {
+    const b = new FakeBackend({ members: [{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }] });
+    await b.setTracksSpending(K, false);
+    expect((await b.members(SHELF))[0].tracksSpending).toBe(false);
+    b.online = false;
+    await expect(b.setTracksSpending(K, true)).rejects.toThrow(new BackendError(NO_SIGNAL));
   });
 
   it('serves the real collection for a shelf, and only what changed since a time', async () => {

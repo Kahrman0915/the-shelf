@@ -60,6 +60,7 @@ function setup(over: Partial<React.ComponentProps<typeof RecordForm>> = {}) {
       records={[]}
       onSave={onSave as never}
       onOpenDuplicate={onOpenDuplicate}
+      showPricePaid
       {...over}
     />,
   );
@@ -74,6 +75,28 @@ async function chooseSection(label: string) {
 const box = (name: string) => screen.getByRole('textbox', { name });
 
 describe('RecordForm', () => {
+  it('leaves Price paid out when I don’t keep track of what I paid, and never sends it', async () => {
+    const initial = formFromRecord(record({ pricePaid: 15 }));
+    const { onSave } = setup({ mode: 'edit', initial, showPricePaid: false });
+    expect(screen.queryByRole('textbox', { name: 'Price paid' })).toBeNull();
+    await userEvent.clear(box('Title'));
+    await userEvent.type(box('Title'), 'Meditations');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    // Still what it opened as, so saving changes nothing about the price.
+    expect(onSave.mock.calls[0][0]).toMatchObject({ title: 'Meditations', pricePaid: 15 });
+  });
+
+  it('a new record saved with Price paid out has none', async () => {
+    const { onSave } = setup({ showPricePaid: false });
+    await userEvent.type(box('Artist'), 'John Coltrane');
+    await userEvent.type(box('Title'), 'A Love Supreme');
+    await chooseSection('Jazz');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ pricePaid: null });
+  });
+
   it('with no sections on the phone yet, the picker is disabled and says the shelf is still loading', () => {
     setup({ sections: [] });
     expect(screen.getByRole('combobox', { name: 'Section' })).toBeDisabled();

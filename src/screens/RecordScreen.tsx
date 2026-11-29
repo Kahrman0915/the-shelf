@@ -8,7 +8,7 @@ import { buyKind, didntBuyIt, perform, rate } from '@/data/actions';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
 import { useFunFactStatus } from '@/app/useFunFacts';
-import { useMembers, useRatings, useRecord, useSectionsById } from '@/data/hooks';
+import { useMembers, useTracksSpending, useRatings, useRecord, useSectionsById } from '@/data/hooks';
 import { colorKeyOf, sectionOf } from '@/domain/labels';
 import { formatMoney } from '@/domain/price';
 import { RATING_WORDS } from '@/domain/rating';
@@ -39,6 +39,7 @@ function Grade({ part, grade }: { part: string; grade: string | null }) {
 export function RecordScreen() {
   const { id } = useParams();
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const record = useRecord(shelfId, id);
   const ratings = useRatings(id ?? '');
   const members = useMembers(shelfId);
@@ -220,7 +221,7 @@ export function RecordScreen() {
                 </Button>
               </div>
             )}
-            {record.pricePaid !== null && <p className="text-[13px] text-ink-muted">{`Paid ${formatMoney(record.pricePaid)}`}</p>}
+            {tracksSpending && record.pricePaid !== null && <p className="text-[13px] text-ink-muted">{`Paid ${formatMoney(record.pricePaid)}`}</p>}
           </div>
         </>
       )}

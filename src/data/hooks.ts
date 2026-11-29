@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useCurrentShelf } from '@/app/CurrentShelf';
 import type { Member } from './backend';
 import { db } from './db';
 import { storageKept, type Postcard } from './outbox';
@@ -40,6 +41,12 @@ export function useRatings(recordId: string): Rating[] | undefined {
 
 export function useMembers(shelfId: string): Member[] | undefined {
   return useLiveQuery(() => db.members.where('shelfId').equals(shelfId).toArray(), [shelfId]);
+}
+
+/** Whether the signed-in person keeps track of what they paid: true while loading, and for a member row from before the switch. */
+export function useTracksSpending(): boolean {
+  const { shelfId, userId } = useCurrentShelf();
+  return useLiveQuery(async () => (await db.members.get([shelfId, userId]))?.tracksSpending ?? true, [shelfId, userId]) ?? true;
 }
 
 /** The shelf's sections in shelf order; undefined while loading. */

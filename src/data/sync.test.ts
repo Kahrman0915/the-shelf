@@ -21,7 +21,7 @@ beforeEach(async () => {
   backend = new FakeBackend({
     records: rows.records,
     ratings: rows.ratings,
-    members: [{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman' }],
+    members: [{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }],
   });
 });
 
@@ -34,7 +34,7 @@ describe('pullShelf', () => {
     await pullShelf(db, backend, SHELF);
     expect(await db.records.count()).toBe(11);
     expect(await db.ratings.count()).toBe(6);
-    expect(await db.members.toArray()).toEqual([{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman' }]);
+    expect(await db.members.toArray()).toEqual([{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }]);
   });
 
   it('picks up a change made on another phone', async () => {

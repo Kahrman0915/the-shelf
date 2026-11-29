@@ -881,3 +881,35 @@ describe('supabaseBackend().discogsPrices and object queries', () => {
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ query: 'sade' });
   });
 });
+
+describe('supabaseBackend() who tracks spending', () => {
+  it('members() reads tracks_spending, and a missing value means on', async () => {
+    const calls: unknown[][] = [];
+    const eq = async () => ({
+      data: [
+        { user_id: 'u1', role: 'owner', profiles: { display_name: 'Kahrman', tracks_spending: false } },
+        { user_id: 'u2', role: 'member', profiles: { display_name: 'Megan' } },
+        { user_id: 'u3', role: 'member', profiles: null },
+      ],
+      error: null,
+    });
+    const client = { from: () => ({ select: (...a: unknown[]) => (calls.push(a), { eq }) }) } as never;
+    const rows = await supabaseBackend(client).members('shelf-1');
+    expect(calls[0]).toEqual(['user_id, role, profiles(display_name, tracks_spending)']);
+    expect(rows.map((m) => m.tracksSpending)).toEqual([false, true, true]);
+  });
+
+  it('setTracksSpending updates your own profile row', async () => {
+    const { client, calls } = writeClient({ update: [{ data: [{ id: 'u1' }], error: null }] });
+    await supabaseBackend(client).setTracksSpending('u1', false);
+    expect(calls[0]).toEqual({ op: 'profiles.update', args: [{ tracks_spending: false }] });
+    expect(calls[1]).toEqual({ op: 'profiles.eq', args: ['id', 'u1'] });
+  });
+
+  it('setTracksSpending says no signal offline, and a plain reason otherwise', async () => {
+    const offline = writeClient({ update: [{ error: { message: 'Failed to fetch' } }] });
+    await expect(supabaseBackend(offline.client).setTracksSpending('u1', true)).rejects.toThrow(new BackendError(NO_SIGNAL));
+    const refused = writeClient({ update: [{ error: { code: '42501', message: 'permission denied' } }] });
+    await expect(supabaseBackend(refused.client).setTracksSpending('u1', true)).rejects.toThrow(new BackendError(REJECTED.permission));
+  });
+});

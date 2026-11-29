@@ -31,12 +31,15 @@ const ERROR = 'text-[15px] text-brick-ink';
 export function BuyNewSheet({
   open,
   initialArtist,
+  showPricePaid,
   sections,
   onOpenChange,
   onSave,
 }: {
   open: boolean;
   initialArtist: string;
+  /** False when this person doesn't keep track of what they paid: the field is left out and the purchase saves no price. */
+  showPricePaid: boolean;
   /** The shelf's sections, in shelf order, for the Section picker; undefined while they load. */
   sections: Section[] | undefined;
   onOpenChange: (open: boolean) => void;
@@ -86,7 +89,7 @@ export function BuyNewSheet({
     setBusy(true);
     const { artist: a, title: t, sectionId: sid, grade: gr, price: p } = parsed.data;
     try {
-      await onSave({ artist: a, title: t, sectionId: sid, grade: gr, pricePaid: p });
+      await onSave({ artist: a, title: t, sectionId: sid, grade: gr, pricePaid: showPricePaid ? p : null });
       // Held on success: the sheet closes, and re-opening resets it.
     } catch (err) {
       setFailure(err instanceof Error ? err.message : String(err));
@@ -157,17 +160,19 @@ export function BuyNewSheet({
 
             <GradePicker value={grade} onChange={setGrade} part="Disc" />
 
-            <div className="flex flex-col gap-2">
-              <label htmlFor="buy-price" className={LABEL}>Price paid</label>
-              <Input
-                id="buy-price"
-                inputMode="decimal"
-                value={price}
-                placeholder="0"
-                onChange={(e) => setPrice(sanitizeAsking(e.target.value))}
-                className={INPUT}
-              />
-            </div>
+            {showPricePaid && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="buy-price" className={LABEL}>Price paid</label>
+                <Input
+                  id="buy-price"
+                  inputMode="decimal"
+                  value={price}
+                  placeholder="0"
+                  onChange={(e) => setPrice(sanitizeAsking(e.target.value))}
+                  className={INPUT}
+                />
+              </div>
+            )}
 
             {failure && <p role="alert" className={ERROR}>{failure}</p>}
             <Button type="submit" disabled={busy} className="h-12 w-full rounded-lg font-display text-[22px] tracking-[0.04em]">

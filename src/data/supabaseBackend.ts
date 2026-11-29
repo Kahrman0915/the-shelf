@@ -244,10 +244,15 @@ export function supabaseBackend(client: SupabaseClient = supabase()): Backend {
     },
 
     async members(shelfId): Promise<Member[]> {
-      const { data, error } = await client.from('shelf_members').select('user_id, role, profiles(display_name)').eq('shelf_id', shelfId);
+      const { data, error } = await client.from('shelf_members').select('user_id, role, profiles(display_name, tracks_spending)').eq('shelf_id', shelfId);
       if (error) fail('Couldn’t fetch who’s on the shelf', error);
-      const rows = data as unknown as { user_id: string; role: 'owner' | 'member'; profiles: { display_name: string } | null }[];
-      return rows.map((m) => ({ shelfId, userId: m.user_id, role: m.role, displayName: m.profiles?.display_name ?? 'Someone' }));
+      const rows = data as unknown as { user_id: string; role: 'owner' | 'member'; profiles: { display_name: string; tracks_spending?: boolean | null } | null }[];
+      return rows.map((m) => ({ shelfId, userId: m.user_id, role: m.role, displayName: m.profiles?.display_name ?? 'Someone', tracksSpending: m.profiles?.tracks_spending ?? true }));
+    },
+
+    async setTracksSpending(userId, on) {
+      const { error } = await client.from('profiles').update({ tracks_spending: on }).eq('id', userId).select('id');
+      if (error) writeFailure(error);
     },
 
     async invites(shelfId): Promise<Invite[]> {

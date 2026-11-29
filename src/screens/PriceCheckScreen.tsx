@@ -9,7 +9,7 @@ import { boughtIt, buyKind, perform, type Pressing } from '@/data/actions';
 import type { FoundRecord } from '@/data/backend';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
-import { useRecord } from '@/data/hooks';
+import { useRecord, useTracksSpending } from '@/data/hooks';
 import type { ShelfRecord } from '@/data/schema';
 import { nmRangeOf } from '@/domain/price';
 import { PriceCheck, type BoughtInput } from '@/ui/PriceCheck';
@@ -27,6 +27,7 @@ export function PriceCheckScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const record = useRecord(shelfId, id);
   const { runNow } = useSyncStatus();
   const { offer } = useUndo();
@@ -91,7 +92,7 @@ export function PriceCheckScreen() {
             valueNote={record.valueNote}
             buyable={buyKind(record) !== null}
             // Until the spending switch arrives, the price paid is always kept.
-            tracksSpending={true}
+            tracksSpending={tracksSpending}
             onBought={onBought}
           />
           {error && <p role="alert" className="text-[15px] text-brick-ink">{error}</p>}

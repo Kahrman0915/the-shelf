@@ -127,7 +127,7 @@ export class FakeBackend implements Backend {
     }
     const mine = this.memberList.find((m) => m.shelfId === shelf && m.userId === me.userId);
     if (mine) mine.displayName = this.profiles[me.userId];
-    else this.memberList.push({ shelfId: shelf, userId: me.userId, role: 'owner', displayName: this.profiles[me.userId] });
+    else this.memberList.push({ shelfId: shelf, userId: me.userId, role: 'owner', displayName: this.profiles[me.userId], tracksSpending: true });
     return shelf;
   }
 
@@ -157,6 +157,11 @@ export class FakeBackend implements Backend {
   async members(shelfId: string) {
     this.guard();
     return this.memberList.filter((m) => m.shelfId === shelfId).map((m) => ({ ...m }));
+  }
+
+  async setTracksSpending(userId: string, on: boolean) {
+    this.guard();
+    for (const m of this.memberList) if (m.userId === userId) m.tracksSpending = on;
   }
 
   async invites(shelfId: string) {

@@ -137,6 +137,22 @@ describe('PriceCheckScreen', () => {
     expect(queued.notBefore).toBeGreaterThanOrEqual(before + 9000);
   });
 
+  it('says what Bought it logs, with the price paid only while I keep track of it', async () => {
+    await db.records.put(record({ discogsReleaseId: 2001 }));
+    const first = renderPrice();
+    await userEvent.type(await screen.findByLabelText(/They're asking/), '20');
+    expect(await screen.findByText('Logs VG+ · $20 paid')).toBeInTheDocument();
+    first.unmount();
+    await db.members.put({ shelfId: SHELF, userId: ME, role: 'owner', displayName: 'Kahrman', tracksSpending: false });
+    renderPrice();
+    await userEvent.type(await screen.findByLabelText(/They're asking/), '20');
+    expect(await screen.findByText('Logs VG+')).toBeInTheDocument();
+    expect(screen.queryByText(/paid/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
+    await waitFor(async () => expect((await db.records.get(ID))?.status).toBe('new_arrival'));
+    expect((await db.records.get(ID))?.pricePaid).toBeNull();
+  });
+
   it('Bought it on an upgrade logs it and queues no fun fact', async () => {
     await db.records.put(record({ status: 'owned', wantsUpgrade: true, upgradeNote: 'Mono', discGrade: 'VG' }));
     renderPrice();

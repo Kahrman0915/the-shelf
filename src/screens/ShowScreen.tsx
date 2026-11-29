@@ -11,7 +11,7 @@ import { boughtNew, perform, type NewBuy } from '@/data/actions';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
 import type { FoundRecord } from '@/data/backend';
-import { useSections, useSectionsById, useShelfItems } from '@/data/hooks';
+import { useSections, useSectionsById, useShelfItems, useTracksSpending } from '@/data/hooks';
 import { spineColor } from '@/domain/labels';
 import { matchFound, roleOf } from '@/domain/matchFound';
 import { collectionTag, showResults } from '@/domain/shelf';
@@ -32,6 +32,7 @@ const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== 
  *  The query lives in the URL so "Back to search" from a price check can restore it. */
 export function ShowScreen() {
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const items = useShelfItems(shelfId, userId);
   const sections = useSections(shelfId);
   const sectionsById = useSectionsById(shelfId);
@@ -216,7 +217,7 @@ export function ShowScreen() {
           </div>
         </>
       )}
-      <BuyNewSheet open={buying} initialArtist={query.trim()} sections={sections} onOpenChange={setBuying} onSave={onSave} />
+      <BuyNewSheet open={buying} showPricePaid={tracksSpending} initialArtist={query.trim()} sections={sections} onOpenChange={setBuying} onSave={onSave} />
     </main>
   );
 }

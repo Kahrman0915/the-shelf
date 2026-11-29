@@ -24,7 +24,7 @@ function kahrmansShelf(extra: { records?: ReturnType<typeof collectionRows>['rec
     records: rows.records,
     ratings: rows.ratings,
     sections: rows.sections,
-    members: [{ shelfId: SHELF, userId: K.userId, role: 'owner', displayName: 'Kahrman' }],
+    members: [{ shelfId: SHELF, userId: K.userId, role: 'owner', displayName: 'Kahrman', tracksSpending: true }],
     ...extra,
   });
 }
@@ -412,7 +412,7 @@ describe('switching who’s signed in', () => {
       shelfFor: { [K.userId]: SHELF },
       records: rows.records,
       ratings: rows.ratings,
-      members: [{ shelfId: SHELF, userId: K.userId, role: 'owner', displayName: 'Kahrman' }],
+      members: [{ shelfId: SHELF, userId: K.userId, role: 'owner', displayName: 'Kahrman', tracksSpending: true }],
       signedIn: K,
     });
     const first = renderApp(backend);

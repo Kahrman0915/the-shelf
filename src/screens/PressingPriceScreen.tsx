@@ -9,7 +9,7 @@ import { boughtFound, perform } from '@/data/actions';
 import { BackendError, SHELF_LOADING, type FoundRecord } from '@/data/backend';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
-import { useSections } from '@/data/hooks';
+import { useSections, useTracksSpending } from '@/data/hooks';
 import { PriceCheck, type BoughtInput } from '@/ui/PriceCheck';
 
 type Sent = { found: FoundRecord; buyable: boolean };
@@ -24,6 +24,7 @@ export function PressingPriceScreen() {
 
 function PressingPrice({ found, buyable }: Sent) {
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const sections = useSections(shelfId);
   const { runNow } = useSyncStatus();
   const { offer } = useUndo();
@@ -76,7 +77,7 @@ function PressingPrice({ found, buyable }: Sent) {
         valueNote={null}
         buyable={buyable && !bought}
         // Until the spending switch arrives, the price paid is always kept.
-        tracksSpending={true}
+        tracksSpending={tracksSpending}
         onBought={onBought}
       />
       {error && <p role="alert" className="text-[15px] text-brick-ink">{error}</p>}

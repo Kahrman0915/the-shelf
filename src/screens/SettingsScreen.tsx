@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { Switch } from 'radix-ui';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useBackend } from '@/app/BackendContext';
 import { useCurrentShelf } from '@/app/CurrentShelf';
@@ -7,10 +8,20 @@ import { SignOutButton } from '@/app/SignOutButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Invite } from '@/data/backend';
-import { useMembers, useStorageKept } from '@/data/hooks';
+import { db } from '@/data/db';
+import { useMembers, useStorageKept, useTracksSpending } from '@/data/hooks';
+import { NEEDS_SIGNAL } from '@/ui/useSavedOffer';
 import { shareInvite, type ShareResult } from '@/ui/shareInvite';
 
 const SECTION = 'font-display text-[28px] leading-7 tracking-[0.02em]';
+// A try, because a test (or a webview) can swap navigator for an object whose onLine throws.
+const isOnline = () => {
+  try {
+    return typeof navigator === 'undefined' || navigator.onLine !== false;
+  } catch {
+    return true;
+  }
+};
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SettingsScreen() {
@@ -22,10 +33,37 @@ export function SettingsScreen() {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [invitesError, setInvitesError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
+  const tracksSpending = useTracksSpending();
+  const [savingSpending, setSavingSpending] = useState(false);
+  const [spendingError, setSpendingError] = useState<string | null>(null);
+  const [online, setOnline] = useState(isOnline);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [shared, setShared] = useState<{ email: string; result: ShareResult } | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(isOnline());
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  async function setTracksSpending(on: boolean) {
+    setSavingSpending(true);
+    setSpendingError(null);
+    try {
+      await backend.setTracksSpending(userId, on);
+      await db.members.update([shelfId, userId], { tracksSpending: on });
+    } catch (e) {
+      setSpendingError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingSpending(false);
+    }
+  }
 
   async function sendLink(to: string) {
     setShared({ email: to, result: await shareInvite(to) });
@@ -88,6 +126,26 @@ export function SettingsScreen() {
             </li>
           ))}
         </ul>
+        <div className="flex min-h-12 items-center justify-between gap-3">
+          <label htmlFor="tracks-spending" className="text-[17px] font-semibold text-ink">
+            Keep track of what I paid
+          </label>
+          <Switch.Root
+            id="tracks-spending"
+            checked={tracksSpending}
+            disabled={!online || savingSpending}
+            onCheckedChange={(on) => void setTracksSpending(on)}
+            className="relative h-12 w-14 flex-none rounded-full bg-line-strong data-[state=checked]:bg-bourbon disabled:opacity-60"
+          >
+            <Switch.Thumb className="block size-6 translate-x-1 rounded-full bg-surface-raised transition-transform data-[state=checked]:translate-x-7" />
+          </Switch.Root>
+        </div>
+        {!online && <p className="text-[15px] text-ink-muted">{NEEDS_SIGNAL}</p>}
+        {spendingError && (
+          <p role="alert" className="text-base text-brick-ink">
+            {spendingError}
+          </p>
+        )}
       </section>
 
       <Link to="/settings/sections" className="flex h-12 items-center justify-between border-y border-line text-[17px] font-bold">

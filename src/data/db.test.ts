@@ -70,7 +70,7 @@ const MEG = { userId: '22222222-2222-4222-8222-222222222222', email: 'meg@exampl
 async function phoneOf(who: typeof K, waiting: number): Promise<ShelfDB> {
   const db = new ShelfDB(`guarded-${crypto.randomUUID()}`);
   await writeSession(db, who);
-  await db.members.put({ shelfId: who.shelfId, userId: who.userId, role: 'owner', displayName: 'Someone' });
+  await db.members.put({ shelfId: who.shelfId, userId: who.userId, role: 'owner', displayName: 'Someone', tracksSpending: true });
   for (let i = 0; i < waiting; i++) {
     await db.outbox.add({ kind: 'rating.set', shelfId: who.shelfId, recordId: `r${i}`, userId: who.userId, createdAt: 't', state: 'waiting', reason: null, fields: { value: 3 } } as never);
   }

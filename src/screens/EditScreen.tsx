@@ -9,7 +9,7 @@ import { useLeaveGuard } from '@/app/useLeaveGuard';
 import { useUnsavedMark } from '@/app/useUnsavedMark';
 import { deleteRecord, editRecord, FORM_FIELDS, perform, restoreWithEdits, type RecordFields } from '@/data/actions';
 import { db } from '@/data/db';
-import { useRecordAnyState, useSections, useShelfItems } from '@/data/hooks';
+import { useRecordAnyState, useSections, useShelfItems, useTracksSpending } from '@/data/hooks';
 import { upgradeChange } from '@/data/wantActions';
 import { editPhotos, type PhotoChanges } from '@/data/photos';
 import type { ShelfRecord } from '@/data/schema';
@@ -37,6 +37,7 @@ function openedFrom(r: ShelfRecord): Opened {
 export function EditScreen() {
   const { id } = useParams();
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const record = useRecordAnyState(shelfId, id);
   const items = useShelfItems(shelfId, userId);
   const records = useMemo(() => (items ?? []).map((i) => i.record), [items]);
@@ -129,6 +130,7 @@ export function EditScreen() {
           )}
           <EditPhotos record={record} changes={photoChanges} onChange={setPhotoChanges} />
           <RecordForm
+          showPricePaid={tracksSpending}
             mode="edit"
             formId={FORM_ID}
             initial={opened.values}

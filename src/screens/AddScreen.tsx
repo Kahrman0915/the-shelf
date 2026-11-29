@@ -7,7 +7,7 @@ import { useLeaveGuard } from '@/app/useLeaveGuard';
 import { addRecord, perform, type RecordFields } from '@/data/actions';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
-import { useSections, useShelfItems } from '@/data/hooks';
+import { useSections, useShelfItems, useTracksSpending } from '@/data/hooks';
 import { clearDrafts, restoreDrafts, useDrafts } from '@/data/photoDrafts';
 import { addPhotosTo, hasDrafts } from '@/data/photos';
 import { emptyForm } from '@/domain/recordForm';
@@ -18,6 +18,7 @@ import { RecordForm } from '@/ui/RecordForm';
 
 export function AddScreen() {
   const { shelfId, userId } = useCurrentShelf();
+  const tracksSpending = useTracksSpending();
   const items = useShelfItems(shelfId, userId);
   const records = useMemo(() => (items ?? []).map((i) => i.record), [items]);
   const sections = useSections(shelfId);
@@ -88,6 +89,7 @@ export function AddScreen() {
       {/* Folded, not unmounted: what was typed by hand survives folding, and still counts as unsaved. */}
       <div id="add-by-hand" hidden={!byHand}>
         <RecordForm
+          showPricePaid={tracksSpending}
           mode="add"
           initial={initial}
           sections={sections}

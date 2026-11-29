@@ -29,6 +29,8 @@ type Props = {
   footer?: ReactNode;
   /** The form element's id, so a button elsewhere on the screen can submit it. */
   formId?: string;
+  /** False when this person doesn't keep track of what they paid: the field is left out, and a saved price is neither shown nor changed. */
+  showPricePaid: boolean;
 };
 
 const LABEL = 'text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted';
@@ -42,7 +44,7 @@ const DETAIL_FIELDS: (keyof RecordFormValues)[] = ['year', 'funFact', 'funFactSo
 
 const fieldId = (name: keyof RecordFormValues) => `rf-${name}`;
 
-export function RecordForm({ mode, initial, sections, records, excludeId, onSave, onOpenDuplicate, onDirtyChange, footer, formId }: Props) {
+export function RecordForm({ mode, initial, sections, records, excludeId, onSave, onOpenDuplicate, onDirtyChange, footer, formId, showPricePaid }: Props) {
   const [opened, setOpened] = useState(initial);
   const [values, setValues] = useState(initial);
   const [rating, setRating] = useState<number | null>(null);
@@ -73,7 +75,8 @@ export function RecordForm({ mode, initial, sections, records, excludeId, onSave
 
   async function submit(another: boolean) {
     if (saving.current) return;
-    const parsed = parseRecordForm(values);
+    // With Price paid hidden it stays as the form opened, so a save never changes it (Add: none).
+    const parsed = parseRecordForm(showPricePaid ? values : { ...values, pricePaid: initial.pricePaid });
     if (!parsed.ok) {
       focusErrors.current = true;
       if (DETAIL_FIELDS.some((k) => parsed.errors[k])) setExpanded(true);
@@ -223,7 +226,7 @@ export function RecordForm({ mode, initial, sections, records, excludeId, onSave
           {text('nmLow', 'NM estimate low', { inputMode: 'decimal', money: true })}
           {text('nmHigh', 'NM estimate high', { inputMode: 'decimal', money: true })}
           {text('valueNote', 'Value note')}
-          {text('pricePaid', 'Price paid', { inputMode: 'decimal', money: true })}
+          {showPricePaid && text('pricePaid', 'Price paid', { inputMode: 'decimal', money: true })}
         </div>
       )}
 

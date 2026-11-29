@@ -45,8 +45,8 @@ beforeEach(async () => {
   await db.open();
   await db.sections.bulkPut(sectionsFromSet(SHELF, KAHRMANS_NINE, '2026-01-01T00:00:00.000Z'));
   await db.members.bulkPut([
-    { shelfId: SHELF, userId: ME, role: 'owner', displayName: 'Kahrman' },
-    { shelfId: SHELF, userId: MEGAN, role: 'member', displayName: 'Megan' },
+    { shelfId: SHELF, userId: ME, role: 'owner', displayName: 'Kahrman', tracksSpending: true },
+    { shelfId: SHELF, userId: MEGAN, role: 'member', displayName: 'Megan', tracksSpending: true },
   ]);
 });
 
@@ -88,6 +88,15 @@ describe('RecordScreen', () => {
     renderRecord();
     await screen.findByRole('heading', { name: 'John Coltrane' });
     expect(screen.queryByText(/Paid/)).not.toBeInTheDocument();
+  });
+
+  it('hides Paid when I don’t keep track of what I paid, and the price stays saved', async () => {
+    await db.members.update([SHELF, ME], { tracksSpending: false });
+    await db.records.put(record({ pricePaid: 15 }));
+    renderRecord();
+    await screen.findByRole('heading', { name: 'John Coltrane' });
+    expect(screen.queryByText(/Paid/)).not.toBeInTheDocument();
+    expect((await db.records.get(ID))?.pricePaid).toBe(15);
   });
 
   it('says so for a record on another shelf or one that was deleted', async () => {

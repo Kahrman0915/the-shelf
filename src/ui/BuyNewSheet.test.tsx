@@ -8,8 +8,8 @@ import { BuyNewSheet } from './BuyNewSheet';
 const SHELF = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const sections = sectionsFromSet(SHELF, KAHRMANS_NINE, '2026-01-01T00:00:00.000Z');
 
-function setup(onSave: (b: unknown) => Promise<void> = async () => {}, initialArtist = '') {
-  render(<BuyNewSheet open initialArtist={initialArtist} sections={sections} onOpenChange={() => {}} onSave={onSave as never} />);
+function setup(onSave: (b: unknown) => Promise<void> = async () => {}, initialArtist = '', showPricePaid = true) {
+  render(<BuyNewSheet open initialArtist={initialArtist} showPricePaid={showPricePaid} sections={sections} onOpenChange={() => {}} onSave={onSave as never} />);
 }
 
 async function chooseSection(label: string) {
@@ -19,13 +19,13 @@ async function chooseSection(label: string) {
 
 describe('BuyNewSheet', () => {
   it('with no sections on the phone yet, the picker is disabled and says the shelf is still loading', () => {
-    render(<BuyNewSheet open initialArtist="" sections={[]} onOpenChange={() => {}} onSave={async () => {}} />);
+    render(<BuyNewSheet open initialArtist="" showPricePaid sections={[]} onOpenChange={() => {}} onSave={async () => {}} />);
     expect(screen.getByRole('combobox', { name: 'Section' })).toBeDisabled();
     expect(screen.getByText('Your shelf is still loading. Try again in a moment.')).toBeInTheDocument();
   });
 
   it('while the sections are still coming, the picker is disabled with no message', () => {
-    render(<BuyNewSheet open initialArtist="" sections={undefined} onOpenChange={() => {}} onSave={async () => {}} />);
+    render(<BuyNewSheet open initialArtist="" showPricePaid sections={undefined} onOpenChange={() => {}} onSave={async () => {}} />);
     expect(screen.getByRole('combobox', { name: 'Section' })).toBeDisabled();
     expect(screen.queryByText('Your shelf is still loading. Try again in a moment.')).toBeNull();
   });
@@ -62,6 +62,17 @@ describe('BuyNewSheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith({ artist: 'Art Blakey', title: 'Moanin’', sectionId: sectionIdFor(SHELF, 'jazz'), grade: 'VG+', pricePaid: 15.5 });
+  });
+
+  it('without Price paid, the field is gone and the purchase saves pricePaid: null', async () => {
+    const onSave = vi.fn(async () => {});
+    setup(onSave, 'Art Blakey', false);
+    expect(screen.queryByRole('textbox', { name: 'Price paid' })).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Moanin’');
+    await chooseSection('Jazz');
+    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith({ artist: 'Art Blakey', title: 'Moanin’', sectionId: sectionIdFor(SHELF, 'jazz'), grade: 'NM', pricePaid: null });
   });
 
   it('a double tap saves once', async () => {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,8 +11,8 @@ const K = { userId: '11111111-1111-4111-8111-111111111111', email: 'kahrman@exam
 const M = { userId: '22222222-2222-4222-8222-222222222222', email: 'megan@example.com' };
 const SHELF = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const members = [
-  { shelfId: SHELF, userId: K.userId, role: 'owner' as const, displayName: 'Kahrman' },
-  { shelfId: SHELF, userId: M.userId, role: 'member' as const, displayName: 'Megan' },
+  { shelfId: SHELF, userId: K.userId, role: 'owner' as const, displayName: 'Kahrman', tracksSpending: true },
+  { shelfId: SHELF, userId: M.userId, role: 'member' as const, displayName: 'Megan', tracksSpending: true },
 ];
 
 function backendFor(who: typeof K) {
@@ -58,6 +58,61 @@ describe('Shelf settings', () => {
     expect(await screen.findByText('Kahrman')).toBeInTheDocument();
     expect(await screen.findByText('Megan')).toBeInTheDocument();
     expect(screen.getByText('Owner')).toBeInTheDocument();
+  });
+
+  describe('Keep track of what I paid', () => {
+    it('is a 48 px switch, on by default, under On this shelf', async () => {
+      renderSettings(backendFor(K));
+      const toggle = await screen.findByRole('switch', { name: 'Keep track of what I paid' });
+      expect(toggle).toBeChecked();
+      expect(toggle.className).toContain('h-12');
+    });
+
+    it('turns off on the server and on this phone, and back on', async () => {
+      const backend = backendFor(K);
+      renderSettings(backend);
+      const first = await screen.findByRole('switch', { name: 'Keep track of what I paid' });
+      await pulled();
+      await userEvent.click(first);
+      await waitFor(async () => expect((await db.members.get([SHELF, K.userId]))?.tracksSpending).toBe(false));
+      expect((await backend.members(SHELF)).find((m) => m.userId === K.userId)?.tracksSpending).toBe(false);
+      expect(screen.getByRole('switch', { name: 'Keep track of what I paid' })).not.toBeChecked();
+      expect((await backend.members(SHELF)).find((m) => m.userId === M.userId)?.tracksSpending).toBe(true);
+      await userEvent.click(screen.getByRole('switch', { name: 'Keep track of what I paid' }));
+      await waitFor(async () => expect((await db.members.get([SHELF, K.userId]))?.tracksSpending).toBe(true));
+    });
+
+    it('reads a member row from before the switch as on', async () => {
+      renderSettings(backendFor(K));
+      await screen.findByRole('switch', { name: 'Keep track of what I paid' });
+      await db.members.put({ shelfId: SHELF, userId: K.userId, role: 'owner', displayName: 'Kahrman' } as never);
+      expect(await screen.findByRole('switch', { name: 'Keep track of what I paid' })).toBeChecked();
+    });
+
+    const pulled = () => waitFor(async () => expect(await db.members.get([SHELF, K.userId])).toBeTruthy());
+
+    it('is disabled with Needs signal when offline', async () => {
+      const backend = backendFor(K);
+      renderSettings(backend);
+      await screen.findByRole('switch', { name: 'Keep track of what I paid' });
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      window.dispatchEvent(new Event('offline'));
+      expect(await screen.findByRole('switch', { name: 'Keep track of what I paid' })).toBeDisabled();
+      expect(screen.getByText('Needs signal')).toBeInTheDocument();
+      delete (navigator as unknown as Record<string, unknown>).onLine;
+    });
+
+    it('shows the reason inline when the change fails, and leaves the switch as it was', async () => {
+      const backend = backendFor(K);
+      renderSettings(backend);
+      const toggle = await screen.findByRole('switch', { name: 'Keep track of what I paid' });
+      await pulled();
+      backend.online = false;
+      await userEvent.click(toggle);
+      expect(await screen.findByRole('alert')).toHaveTextContent('No signal. Try again when you’re back online.');
+      expect(screen.getByRole('switch', { name: 'Keep track of what I paid' })).toBeChecked();
+      expect((await db.members.get([SHELF, K.userId]))?.tracksSpending).toBe(true);
+    });
   });
 
   it('shows the Discogs notice', async () => {

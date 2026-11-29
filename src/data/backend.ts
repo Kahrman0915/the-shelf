@@ -10,7 +10,7 @@ export type PressingQuery = { artist: string; title: string; catno?: string };
 
 /** Everything the app needs from the server. Screens use this, never Supabase directly. */
 export type SignedIn = { userId: string; email: string };
-export type Member = { shelfId: string; userId: string; role: 'owner' | 'member'; displayName: string };
+export type Member = { shelfId: string; userId: string; role: 'owner' | 'member'; displayName: string; tracksSpending: boolean };
 export type Invite = { email: string; acceptedAt: string | null };
 
 export interface ShelfSource {
@@ -52,6 +52,8 @@ export interface Backend extends ShelfSource, ShelfWriter {
   bootstrap(displayName: string | null): Promise<string>;
   invites(shelfId: string): Promise<Invite[]>;
   invite(shelfId: string, email: string, invitedBy: string): Promise<void>;
+  /** Turns "Keep track of what I paid" on or off for your own profile. Throws BackendError(NO_SIGNAL) offline. */
+  setTracksSpending(userId: string, on: boolean): Promise<void>;
   signOut(): Promise<void>;
   /** Looks a record up on Discogs. Resolves [] for a query under 2 characters without calling the server. Results are never stored. */
   searchDiscogs(query: string | PressingQuery, opts?: { perPage?: 6 | 12 }): Promise<FoundRecord[]>;
