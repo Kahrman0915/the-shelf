@@ -250,3 +250,61 @@ From Plan 6's go-live (2026-11-28). Plan 6 shipped the **Want list**, **upgrades
   - Want list headings read (0) while loading;
   - the card-lookup hook imports a constant from `supabaseBackend`;
   - no `deno check` was run locally (Deno not installed); the live function booted and answered correctly.
+
+# Plan 7 → next handoff
+
+Written 2026-11-29, at the end of the build and before go-live (Task 10). Plan 7 replaces the estimate-based price check with **real Discogs price suggestions** for the exact pressing in hand. It adds:
+- **"Pay up to $X for {grade}"**, with Good buy / Fair / Overpriced verdicts and a ladder of every grade;
+- a **pressing picker** (`Which pressing is this?`, narrowed by catalog number);
+- **On Discogs** on the Show screen, so any record at a sale can be priced and bought (`/price/pressing/:releaseId`);
+- **Get ready for the sale**, which keeps prices and pressing lists on the phone for up to 6 hours;
+- **Bought it** keeping the pressing's label, catalog, year, format and Discogs id;
+- a per-person **Keep track of what I paid** switch in Settings, on by default.
+
+## Must know
+- **What Discogs answered live (Task 2, 2026-11-29):** prices come back in **USD**, keyed `M, NM, VG+, VG, G+, G, P`. There's no `Fair (F)` key and no Sealed key, so Sealed uses Mint. Two examples:
+
+  | Release | M | NM | VG+ | VG | G+ | G | P |
+  |---|---|---|---|---|---|---|---|
+  | 249504 | 8.75 | 7.83 | 5.99 | 4.14 | 2.30 | 1.38 | 0.46 |
+  | 394949 | 71.20 | 63.71 | 48.72 | 33.73 | 18.74 | 11.24 | 3.75 |
+
+  The lower grades are fixed shares of Mint: NM ≈ 0.895, VG+ ≈ 0.684, VG ≈ 0.474, G+ ≈ 0.263, G ≈ 0.158, P ≈ 0.053. So the ladder is really one Mint number scaled, not separate market prices per grade.
+- **Seller settings:** Discogs refuses price suggestions until the token's account has filled in its seller settings. It answers **404** with `You must fill out your seller settings first.`. `_shared/prices.ts` maps that message, on any 4xx, to our **409 `seller-settings`**; a plain 404 stays 502. Two blanks were required: **Ships From** (full name, country, address line 1, city, region/state, postal code) and **Seller Terms**. PayPal and shipping methods weren't needed. Kahrman filled them in on 2026-11-29.
+- **Edge Function `discogs-prices`:** takes 1–7 distinct release ids and asks Discogs one at a time, ≤ 15 s each and ≤ 50 s in all. It fails loud: one bad id fails the call. Every reply from it and from `discogs-search` carries `remaining` (Discogs' requests left). `discogs-search` also takes `{ artist, title, catno? }` and `perPage` 6 or 12. All five functions were redeployed with `08f817d`, and nothing under `supabase/functions` has changed since.
+- **Discogs terms:**
+  - Prices live only in Dexie `prices` and `prepared` (v9). Pressing lists are saved with no thumbnails.
+  - Nothing reaches Supabase or logs. Logs name only a status or an error's name.
+  - Nothing older than 6 hours is shown. It's checked every minute, at the exact expiry and on returning to the app, and purged on open.
+  - Sign-out clears both stores, after stopping any Get ready run.
+  - Show screen search results stay in memory and are dropped after an hour.
+  - `Data provided by Discogs` sits beside every price and Discogs list.
+- **Get ready pacing:** one record at a time. It stays under **50** Discogs requests in any 60 s, waits 60 s when `remaining` < 10, and retries a rate-limited record 60 s later up to 3 times. It pauses while the app is hidden. A want linked to a pressing is priced even when the search finds nothing.
+- **Matching a Discogs card to the shelf:** first by Discogs id, then `findDuplicate`, then the same title with one artist containing the other **as whole words**. So `Bill Evans` matches `Bill Evans Trio`, but `Queen` doesn't match `Queensrÿche`. Deleted records never match.
+- **The picker on weak signal** shows the Get ready list at once while the live search runs. If the search fails, the list stays.
+- **Migration `20261129120000_tracks_spending.sql`** adds `profiles.tracks_spending boolean not null default true`, with a column update grant. It must go live **before** the app, because the new members pull selects the column.
+- **Starting grade:** VG+, then the last grade tapped, kept in notebook meta `priceGrade` (not synced).
+
+## Live checks
+Not done yet: they are Task 10 and need Kahrman's OK at each step.
+- Apply the migration.
+- Push a test link. On the phone: price three wants; Get ready, then price a want in airplane mode; price a record that isn't his from the Show screen; turn off Keep track of what I paid and check Bought it logs no price.
+- Merge to `main`.
+- Add a weak-signal check: a want with no linked pressing, after Get ready, on one bar.
+
+## Carry-overs
+- **Flaky tests under load:** App.test.tsx's opening tests (`Ahmad Jamal Trio` not showing within 1 s) fail in full runs on a busy machine and pass alone. Plan 7's own timing-fragile tests (Settings switch, stale-price fake timers) were fixed in the final review.
+- **Deferred, small:**
+  - Discogs results on the Show screen are lost on Back to search, so the same search has to be run again.
+  - Get ready stops (instead of waiting) if the phone kills a request when the app goes to the background.
+  - One release that Discogs refuses stops Get ready at the same record every run.
+  - A cached price shown offline isn't refreshed when signal returns while the screen stays open.
+  - The Settings switch can briefly flip back if a sync pull lands at the same moment.
+  - `Discogs suggests` shows cents beside a whole-dollar headline.
+  - `Discogs has no price for {grade}.` doesn't show the estimate.
+  - Dexie read failures in the price hooks are uncaught, and could leave `Asking Discogs…` stuck.
+  - Bought it re-runs the picker's search.
+  - A hidden old price paid could block an Edit save with an invisible error.
+  - `setTracksSpending` doesn't notice a 0-row update.
+  - The picker offers no Try again when a weak-signal search fails behind the Get ready list.
+- **Tidy-ups:** `isOnline`, `STALE_MS` and the online/visibility effects are repeated across FindRecord, the Show screen and Settings (a shared `useOnline()` would do). `boughtFound` repeats `addRecord`'s record envelope. `hooks.ts` imports `useCurrentShelf` from `@/app`.
