@@ -96,16 +96,16 @@ describe('askPrices', () => {
     expect(await askPrices([1, 2], TOKEN, fetchMock, NOW_FN)).toEqual({ status: 429, body: { error: 'rate-limited' } });
   });
 
-  it('answers 409 when the seller settings are missing', async () => {
-    const res = new Response(JSON.stringify({ message: 'You must fill out your seller settings first.' }), { status: 403 });
+  it("answers 409 for Discogs' real seller-settings refusal: a 404 with that message (seen 2026-11-29)", async () => {
+    const res = new Response(JSON.stringify({ message: 'You must fill out your seller settings first.' }), { status: 404 });
     expect(await askPrices([1], TOKEN, vi.fn().mockResolvedValue(res), NOW_FN)).toEqual({ status: 409, body: { error: 'seller-settings' } });
   });
 
-  it('answers 502 for a 500, a 404, a 4xx without that message, and a rejected fetch', async () => {
+  it('answers 502 for a 500, a plain 404, a 4xx without that message, and a rejected fetch', async () => {
     quietLog();
     const down = { status: 502, body: { error: 'discogs-down' } };
     expect(await askPrices([1], TOKEN, vi.fn().mockResolvedValue(new Response('{}', { status: 500 })), NOW_FN)).toEqual(down);
-    const notFound = new Response(JSON.stringify({ message: 'seller settings' }), { status: 404 });
+    const notFound = new Response(JSON.stringify({ message: 'The requested resource was not found.' }), { status: 404 });
     expect(await askPrices([1], TOKEN, vi.fn().mockResolvedValue(notFound), NOW_FN)).toEqual(down);
     expect(await askPrices([1], TOKEN, vi.fn().mockResolvedValue(new Response('nope', { status: 403 })), NOW_FN)).toEqual(down);
     const timeout = Object.assign(new Error('t'), { name: 'TimeoutError' });

@@ -86,8 +86,9 @@ export async function askPrices(
         signal: AbortSignal.timeout(Math.min(DISCOGS_TIMEOUT_MS, left)),
       });
       if (res.status === 429) return { status: 429, body: { error: 'rate-limited' } };
-      // Provisional: Discogs' real answer for a missing seller profile is still to be confirmed.
-      if (res.status !== 404 && res.status >= 400 && res.status < 500 && (await sellerSettingsMissing(res))) {
+      // Discogs answers a token user without seller settings with 404 and "You must fill out your
+      // seller settings first." (seen 2026-11-29). A 404 without that message is still a failure.
+      if (res.status >= 400 && res.status < 500 && (await sellerSettingsMissing(res))) {
         return { status: 409, body: { error: 'seller-settings' } };
       }
       if (!res.ok) {
