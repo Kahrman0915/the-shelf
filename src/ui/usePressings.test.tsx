@@ -55,6 +55,16 @@ describe('usePressings', () => {
     expect(result.current.offline).toBe(true);
   });
 
+  it('offline, an empty list fetched ahead (a linked record Discogs found nothing for) is ready with no pressings', async () => {
+    await savePrepared(db, { recordId: RECORD, pressings: [], fetchedAt: new Date().toISOString() });
+    backend.online = false;
+    const { result } = renderHook(() => usePressings(QUERY, RECORD), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.pressings).toEqual([]);
+    expect(result.current.offline).toBe(true);
+    expect(result.current.error).toBeNull();
+  });
+
   it('offline with nothing fetched ahead is an error, marked offline', async () => {
     backend.online = false;
     const { result } = renderHook(() => usePressings(QUERY, RECORD), { wrapper });

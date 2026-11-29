@@ -82,9 +82,10 @@ export async function getReady(deps: GetReadyDeps, targets: ShelfRecord[], onPro
         if (!(await spend(1))) return quiet();
         const found = (await backend.searchDiscogs({ artist: record.artist, title: record.title }, { perPage: PRESSINGS })).slice(0, PRESSINGS);
         if (stopped()) return quiet();
-        if (found.length > 0) {
-          const linked = record.discogsReleaseId === null ? [] : [record.discogsReleaseId];
-          const ids = [...new Set([...linked, ...found.map((f) => f.releaseId)])].slice(0, MAX_IDS);
+        const linked = record.discogsReleaseId === null ? [] : [record.discogsReleaseId];
+        const ids = [...new Set([...linked, ...found.map((f) => f.releaseId)])].slice(0, MAX_IDS);
+        // Nothing to price (no linked pressing and no results): done, with nothing saved.
+        if (ids.length > 0) {
           if (!(await spend(ids.length))) return quiet();
           const answer = await backend.discogsPrices(ids);
           if (stopped()) return quiet();

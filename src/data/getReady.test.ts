@@ -179,6 +179,18 @@ describe('getReady', () => {
     expect(await db.prepared.count()).toBe(0);
   });
 
+  it('a linked record Discogs finds nothing for still prices its linked pressing, and counts as ready', async () => {
+    backend.discogsResults = [];
+    backend.priceSets.set(777, priceSet);
+    const result = await getReady(deps(), [record(1, { discogsReleaseId: 777 })], () => {});
+    expect(result).toEqual({ done: 1, total: 1, stopMessage: null });
+    expect(backend.priceCalls).toEqual([[777]]);
+    expect(await db.prices.get(777)).toEqual({ releaseId: 777, set: priceSet, fetchedAt: new Date(T0).toISOString() });
+    expect(await db.prepared.get(id(1))).toEqual({ recordId: id(1), pressings: [], fetchedAt: new Date(T0).toISOString() });
+    // The search and the one id.
+    expect(sent).toHaveLength(2);
+  });
+
   it('ends quietly once stopped (signed out), with no more requests', async () => {
     let out = false;
     backend.beforePrices = () => {
