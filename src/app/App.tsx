@@ -8,6 +8,7 @@ import { ArrivalsScreen } from '@/screens/ArrivalsScreen';
 import { EditScreen } from '@/screens/EditScreen';
 import { NameScreen } from '@/screens/NameScreen';
 import { PriceCheckScreen } from '@/screens/PriceCheckScreen';
+import { PressingPriceScreen } from '@/screens/PressingPriceScreen';
 import { SectionsScreen } from '@/screens/SectionsScreen';
 import { WantListScreen } from '@/screens/WantListScreen';
 import { SettingsScreen } from '@/screens/SettingsScreen';
@@ -136,6 +137,7 @@ export default function App() {
             <Route path="/arrivals" element={<ArrivalsScreen />} />
             <Route path="/record/:id" element={<RecordScreen />} />
             <Route path="/record/:id/edit" element={<EditScreen />} />
+            <Route path="/price/pressing/:releaseId" element={<PressingPriceScreen />} />
             <Route path="/price/:id" element={<PriceCheckScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
             <Route path="/settings/sections" element={<SectionsScreen />} />

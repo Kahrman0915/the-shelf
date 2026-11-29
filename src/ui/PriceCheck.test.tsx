@@ -1,82 +1,190 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import type { ShelfRecord } from '@/data/schema';
-import { PriceCheck } from './PriceCheck';
-import { sectionIdFor } from '@/domain/sections';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BackendProvider } from '@/app/BackendContext';
+import type { FoundRecord, PriceSet } from '@/data/backend';
+import { db } from '@/data/db';
+import { getPriceGrade } from '@/data/prices';
+import type { Range } from '@/domain/price';
+import { FakeBackend } from '@/test/fakeBackend';
+import { PriceCheck, type BoughtInput } from './PriceCheck';
 
-function record(p: Partial<ShelfRecord> = {}): ShelfRecord {
-  return {
-    id: '00000000-0000-4000-8000-000000000002', shelfId: 's', status: 'wanted', wantsUpgrade: false, upgradeNote: null,
-    artist: 'Ahmad Jamal Trio', title: 'At the Pershing', label: 'Argo', catalog: 'LP-628', year: null, format: null,
-    sectionId: sectionIdFor('s', 'jazz'), discGrade: null, sleeveGrade: null, pricePaid: null, nmEstimateLow: 40, nmEstimateHigh: 60,
-    valueNote: 'Check the label colour.', notes: null, discogsReleaseId: null, coverPath: null, backPath: null, funFact: null, funFactSource: null, coverImageUrl: null, boughtAt: null,
-    addedBy: 'u', createdAt: 'x', updatedAt: 'x', deletedAt: null, importKey: null, ...p,
+const RECORD = '00000000-0000-4000-8000-000000000002';
+const MONO: FoundRecord = {
+  releaseId: 101, artist: 'Ahmad Jamal Trio', title: 'At The Pershing', label: 'Argo', catalog: 'LP-628', year: 1958,
+  format: 'Vinyl, LP, Album, Mono', country: 'US', genres: ['Jazz'], styles: [], thumb: null,
+};
+const priceSet = (grades: PriceSet['grades']): PriceSet => ({ currency: 'USD', grades, fetchedAt: new Date().toISOString() });
+
+type Props = Partial<Parameters<typeof PriceCheck>[0]>;
+let backend: FakeBackend;
+
+function setup(p: Props = {}) {
+  const onBought = vi.fn(async (_input: BoughtInput) => {});
+  const props = {
+    artist: 'Ahmad Jamal Trio', title: 'At the Pershing', recordId: RECORD, initialPressing: null, estimate: { low: 40, high: 60 } as Range | null,
+    valueNote: null, buyable: true, tracksSpending: true, onBought, ...p,
   };
+  const view = render(
+    <BackendProvider backend={backend}>
+      <PriceCheck {...props} />
+    </BackendProvider>,
+  );
+  return { onBought, ...view };
 }
 
+beforeEach(async () => {
+  await db.delete();
+  await db.open();
+  backend = new FakeBackend({});
+  backend.discogsResults = [MONO];
+  backend.priceSets.set(101, priceSet({ NM: 12.81, 'VG+': 8 }));
+});
+
 describe('PriceCheck', () => {
-  it('shifts the fair range with the grade of the copy in hand', async () => {
-    render(<PriceCheck record={record()} />);
-    expect(screen.getByText('~$40 – $60')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('radio', { name: 'VG' }));
-    expect(screen.getByText('~$10 – $15')).toBeInTheDocument();
-    expect(screen.getByText(/Not "very good"/)).toBeInTheDocument();
+  it('opens on VG+ the first time, then on the last grade tapped', async () => {
+    const first = setup();
+    expect(await screen.findByRole('radio', { name: 'VG+' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: 'NM' }));
+    await waitFor(async () => expect(await getPriceGrade(db)).toBe('NM'));
+    first.unmount();
+    setup();
+    expect(await screen.findByRole('radio', { name: 'NM' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('a want with no pressing asks which pressing; tapping one prices it', async () => {
+    setup();
+    expect(await screen.findByRole('heading', { name: 'Which pressing is this?' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'NM' }));
+    await userEvent.click(await screen.findByRole('button', { name: /1958 · Argo · LP-628/ }));
+    expect(await screen.findByText('Pay up to')).toBeInTheDocument();
+    expect(screen.getByText('$13 for NM')).toBeInTheDocument();
+    expect(screen.getByText('Argo · LP-628 · 1958 · US')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Which pressing is this?' })).toBeNull();
+  });
+
+  it('shows the estimate while no pressing is chosen', async () => {
+    setup();
+    expect(await screen.findByText('~$20 – $30')).toBeInTheDocument();
     expect(screen.getByText('Estimate from the NM range')).toBeInTheDocument();
   });
 
-  it('gives a verdict for the asking price', async () => {
-    render(<PriceCheck record={record()} />);
-    await userEvent.click(screen.getByRole('radio', { name: 'VG' }));
-    const asking = screen.getByRole('textbox', { name: "They're asking" });
-    await userEvent.type(asking, '12');
+  it('a linked record prices at once, and Different pressing goes back to the picker', async () => {
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    expect(await screen.findByText('$8 for VG+')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Which pressing is this?' })).toBeNull();
+    expect(screen.queryByText('~$20 – $30')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Different pressing' }));
+    expect(screen.getByRole('heading', { name: 'Which pressing is this?' })).toBeInTheDocument();
+    expect(screen.queryByText('Pay up to')).toBeNull();
+  });
+
+  it('asking 9 at a ceiling of 13 is a good buy', async () => {
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    await userEvent.click(await screen.findByRole('radio', { name: 'NM' }));
+    await userEvent.type(screen.getByRole('textbox', { name: "They're asking" }), '9');
+    expect(await screen.findByRole('status')).toHaveTextContent('Good buy');
+  });
+
+  it('Bought it after picking sends the grade, price and pressing', async () => {
+    const { onBought } = setup();
+    await userEvent.click(await screen.findByRole('button', { name: /LP-628/ }));
+    await screen.findByText('$8 for VG+');
+    await userEvent.type(screen.getByRole('textbox', { name: "They're asking" }), '7');
+    expect(screen.getByText('Logs VG+ · $7 paid')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
+    expect(onBought).toHaveBeenCalledWith({
+      grade: 'VG+',
+      pricePaid: 7,
+      pressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: 'Vinyl, LP, Album, Mono' },
+    });
+  });
+
+  it('Bought it with no pressing chosen sends none', async () => {
+    const { onBought } = setup();
+    await screen.findByRole('heading', { name: 'Which pressing is this?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
+    expect(onBought).toHaveBeenCalledWith({ grade: 'VG+', pricePaid: null, pressing: null });
+  });
+
+  it('not keeping track of spending: logs the grade only, and sends no price', async () => {
+    const { onBought } = setup({ tracksSpending: false });
+    await userEvent.type(await screen.findByRole('textbox', { name: "They're asking" }), '15');
+    expect(screen.getByText('Logs VG+')).toBeInTheDocument();
+    expect(screen.queryByText(/paid/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
+    expect(onBought).toHaveBeenCalledWith({ grade: 'VG+', pricePaid: null, pressing: null });
+  });
+
+  it('a second tap before the first finishes logs one purchase', async () => {
+    let release: () => void = () => {};
+    const onBought = vi.fn(() => new Promise<void>((r) => (release = r)));
+    setup({ onBought });
+    const button = await screen.findByRole('button', { name: 'Bought it' });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    release();
+    expect(onBought).toHaveBeenCalledTimes(1);
+  });
+
+  it('when Discogs is down on a record with an estimate, shows the estimate, never both', async () => {
+    backend.pricesFail = 'down';
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    expect(await screen.findByText('Discogs isn’t responding. Try again.')).toBeInTheDocument();
+    // The estimate follows once the Discogs block says it has nothing.
+    expect(await screen.findByText('~$20 – $30')).toBeInTheDocument();
+    expect(screen.queryByText('Pay up to')).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: "They're asking" }), '25');
     expect(screen.getByRole('status')).toHaveTextContent('Fair');
-    await userEvent.clear(asking);
-    await userEvent.type(asking, '25');
-    expect(screen.getByRole('status')).toHaveTextContent('Overpriced');
+    expect(screen.getByRole('status')).toHaveTextContent('Inside the fair range for this condition.');
   });
 
-  it('keeps at most one dot in the asking price', async () => {
-    render(<PriceCheck record={record()} />);
-    const asking = screen.getByRole('textbox', { name: "They're asking" });
-    await userEvent.type(asking, '1.2.3');
-    expect(asking).toHaveValue('1.23');
-    expect(screen.getByRole('status')).toBeInTheDocument();
+  it('with a Discogs price, hides the estimate', async () => {
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    await screen.findByText('$8 for VG+');
+    expect(screen.queryByText('~$20 – $30')).toBeNull();
+    expect(screen.queryByText('Estimate from the NM range')).toBeNull();
   });
 
-  it('never shows $0 when there is no estimate', () => {
-    render(<PriceCheck record={record({ nmEstimateLow: null, nmEstimateHigh: null })} />);
-    expect(screen.getByText('No price yet: add a Near Mint estimate')).toBeInTheDocument();
-    expect(screen.queryByText(/\$0/)).toBeNull();
+  it('offline with nothing fetched on a linked want: needs signal, and to get ready next time', async () => {
+    backend.online = false;
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    expect(await screen.findByText('Needs signal to price this.')).toBeInTheDocument();
+    expect(screen.getByText('Next time, tap Get ready before the sale.')).toBeInTheDocument();
+    expect(await screen.findByText('~$20 – $30')).toBeInTheDocument();
   });
 
-  it('has no Bought it when the record cannot be bought', () => {
-    render(<PriceCheck record={record()} buyable={false} />);
+  it('offline with nothing fetched ahead on a want with no pressing: needs signal, and to get ready next time', async () => {
+    backend.online = false;
+    setup();
+    expect(await screen.findByText('Needs signal to price this.')).toBeInTheDocument();
+    expect(screen.getByText('Next time, tap Get ready before the sale.')).toBeInTheDocument();
+  });
+
+  it('has no Bought it when the record cannot be bought', async () => {
+    setup({ buyable: false });
+    await screen.findByRole('radio', { name: 'VG+' });
     expect(screen.queryByRole('button', { name: 'Bought it' })).toBeNull();
   });
 
-  it('shows the asking box without an estimate when buyable, but no verdict', async () => {
-    render(<PriceCheck record={record({ nmEstimateLow: null, nmEstimateHigh: null })} buyable onBought={async () => {}} />);
-    const asking = screen.getByRole('textbox', { name: "They're asking" });
-    await userEvent.type(asking, '12');
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Bought it' })).toBeInTheDocument();
+  it('keeps at most one dot in the asking price, and reads a comma as cents', async () => {
+    setup();
+    const asking = await screen.findByRole('textbox', { name: "They're asking" });
+    await userEvent.type(asking, '1.2.3');
+    expect(asking).toHaveValue('1.23');
+    await userEvent.clear(asking);
+    await userEvent.type(asking, '15,50');
+    expect(screen.getByText('Logs VG+ · $15.50 paid')).toBeInTheDocument();
   });
 
-  it('says what Bought it will log, and logs it', async () => {
-    const onBought = vi.fn(async () => {});
-    render(<PriceCheck record={record()} buyable onBought={onBought} />);
-    expect(screen.getByText('Logs NM')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('radio', { name: 'VG+' }));
-    await userEvent.type(screen.getByRole('textbox', { name: "They're asking" }), '15');
-    expect(screen.getByText('Logs VG+ · $15 paid')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Bought it' }));
-    expect(onBought).toHaveBeenCalledWith({ grade: 'VG+', pricePaid: 15 });
+  it('never shows $0 when there is no estimate', async () => {
+    setup({ estimate: null });
+    await screen.findByRole('heading', { name: 'Which pressing is this?' });
+    expect(screen.queryByText(/\$0/)).toBeNull();
   });
 
-  it('reads a comma as cents', async () => {
-    render(<PriceCheck record={record()} buyable onBought={async () => {}} />);
-    await userEvent.type(screen.getByRole('textbox', { name: "They're asking" }), '15,50');
-    expect(screen.getByText('Logs NM · $15.50 paid')).toBeInTheDocument();
+  it('shows the value note', async () => {
+    setup({ valueNote: 'Check the label colour.' });
+    expect(await screen.findByText('Check the label colour.')).toBeInTheDocument();
   });
 });

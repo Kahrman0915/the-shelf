@@ -152,7 +152,8 @@ describe('a signed-in person', () => {
     const row = await screen.findByRole('button', { name: /At the Pershing/ });
     expect(within(row).getByText('Own it')).toBeInTheDocument();
     await userEvent.click(row);
-    expect(await screen.findByText('~$12 – $32')).toBeInTheDocument();
+    // The price check opens on VG+ the first time: half the NM range of $12 – $32.
+    expect(await screen.findByText('~$6 – $16')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: /Back to search/ }));
     expect(await screen.findByRole('searchbox', { name: 'Search your records' })).toHaveValue('pershing');
   });

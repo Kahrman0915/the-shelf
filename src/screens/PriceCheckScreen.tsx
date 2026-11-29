@@ -5,11 +5,22 @@ import { Button } from '@/components/ui/button';
 import { useCurrentShelf } from '@/app/CurrentShelf';
 import { UNDO_WINDOW_MS, useUndo } from '@/app/UndoContext';
 import { useSyncStatus } from '@/app/SyncContext';
-import { boughtIt, buyKind, perform } from '@/data/actions';
+import { boughtIt, buyKind, perform, type Pressing } from '@/data/actions';
+import type { FoundRecord } from '@/data/backend';
 import { db } from '@/data/db';
 import { wantFunFact } from '@/data/funFacts';
 import { useRecord } from '@/data/hooks';
+import type { ShelfRecord } from '@/data/schema';
+import { nmRangeOf } from '@/domain/price';
 import { PriceCheck, type BoughtInput } from '@/ui/PriceCheck';
+
+/** The pressing to price first: the one tapped on the Show screen, else the one the record is linked to, else none (the picker shows). */
+function pressingFor(record: ShelfRecord, state: unknown): (Pressing & { country?: string | null }) | null {
+  const sent = (state as { pressing?: FoundRecord } | null)?.pressing;
+  if (sent) return sent;
+  if (record.discogsReleaseId === null) return null;
+  return { releaseId: record.discogsReleaseId, label: record.label, catalog: record.catalog, year: record.year, format: record.format };
+}
 
 export function PriceCheckScreen() {
   const { id } = useParams();
@@ -71,7 +82,18 @@ export function PriceCheckScreen() {
             <div className="text-[17px] leading-[22px] font-bold">{record.artist}</div>
             <div className="text-[15px] leading-5 text-ink-muted">{record.title}</div>
           </div>
-          <PriceCheck record={record} buyable={buyKind(record) !== null} onBought={onBought} />
+          <PriceCheck
+            artist={record.artist}
+            title={record.title}
+            recordId={record.id}
+            initialPressing={pressingFor(record, location.state)}
+            estimate={nmRangeOf(record)}
+            valueNote={record.valueNote}
+            buyable={buyKind(record) !== null}
+            // Until the spending switch arrives, the price paid is always kept.
+            tracksSpending={true}
+            onBought={onBought}
+          />
           {error && <p role="alert" className="text-[15px] text-brick-ink">{error}</p>}
         </>
       )}
