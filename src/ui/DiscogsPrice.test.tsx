@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '@/app/BackendContext';
 import type { PriceSet } from '@/data/backend';
 import { db } from '@/data/db';
@@ -29,6 +30,16 @@ function setup({ grade = 'VG+' as Grade, asking = null as number | null, getRead
     );
   return { onUnavailable, again };
 }
+
+function setNavigatorOnline(value: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  // Put back jsdom's own navigator.onLine.
+  delete (navigator as unknown as Record<string, unknown>).onLine;
+});
 
 beforeEach(async () => {
   await db.delete();
@@ -146,6 +157,33 @@ describe('DiscogsPrice', () => {
     setup();
     expect(await screen.findByText('$22 for VG+')).toBeInTheDocument();
     expect(screen.getByText(/^Discogs suggests \$21\.60 · fetched /)).toBeInTheDocument();
+    expect(screen.queryByText('Needs signal to price this.')).toBeNull();
+  });
+
+  it('a price on screen without signal goes at exactly 6 hours, says it needs signal, and comes back with signal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    const fetchedAt = new Date(Date.now() - 6 * 60 * 60_000 + 30_000).toISOString();
+    await savePrices(db, { [ID]: priceSet(ALL) }, fetchedAt);
+    backend.online = false;
+    setNavigatorOnline(false);
+    const { onUnavailable } = setup({ getReadyHint: true });
+    expect(await screen.findByText('$22 for VG+')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(Date.parse(fetchedAt) + 6 * 60 * 60_000 - Date.now());
+    });
+    expect(screen.queryByText('$22 for VG+')).toBeNull();
+    expect(screen.queryByText('Pay up to')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Prices by grade' })).toBeNull();
+    expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();
+    expect(screen.getByText('Next time, tap Get ready before the sale.')).toBeInTheDocument();
+    expect(onUnavailable).toHaveBeenLastCalledWith(true);
+    backend.online = true;
+    setNavigatorOnline(true);
+    backend.priceSets.set(ID, priceSet({ 'VG+': 30 }));
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(await screen.findByText('$30 for VG+')).toBeInTheDocument();
     expect(screen.queryByText('Needs signal to price this.')).toBeNull();
   });
 });

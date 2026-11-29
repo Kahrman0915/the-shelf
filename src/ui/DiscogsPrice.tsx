@@ -49,22 +49,23 @@ export function DiscogsPrice({
     <>
       {status === 'loading' && <p className={MUTED}>Asking Discogs…</p>}
       {status === 'none' && <p className={MUTED}>Discogs has no price for this pressing yet.</p>}
-      {status === 'error' &&
-        (offline ? (
-          <div className="flex flex-col gap-1">
-            <p className={MUTED}>{NEEDS_SIGNAL_TO_PRICE}</p>
-            {getReadyHint && <p className={MUTED}>{GET_READY_NEXT_TIME}</p>}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className={MUTED}>{error}</p>
-            {error !== null && RETRYABLE.includes(error) && (
-              <Button variant="outline" className="h-12 w-fit rounded-lg px-5 text-[15px] font-semibold" onClick={retry}>
-                Try again
-              </Button>
-            )}
-          </div>
-        ))}
+      {/* No signal and nothing fresh: never fetched, or the price went stale while the screen was open. */}
+      {(status === 'error' || status === 'idle') && offline && (
+        <div className="flex flex-col gap-1">
+          <p className={MUTED}>{NEEDS_SIGNAL_TO_PRICE}</p>
+          {getReadyHint && <p className={MUTED}>{GET_READY_NEXT_TIME}</p>}
+        </div>
+      )}
+      {status === 'error' && !offline && (
+        <div className="flex flex-col gap-2">
+          <p className={MUTED}>{error}</p>
+          {error !== null && RETRYABLE.includes(error) && (
+            <Button variant="outline" className="h-12 w-fit rounded-lg px-5 text-[15px] font-semibold" onClick={retry}>
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
 
       {status === 'ready' && set && fetchedAt && (
         <div className="flex flex-col gap-4">

@@ -122,8 +122,51 @@ describe('usePrices', () => {
     await act(async () => {
       vi.advanceTimersByTime(2 * MINUTE);
     });
-    expect(result.current).toMatchObject({ status: 'idle', set: null, fetchedAt: null });
+    expect(result.current).toMatchObject({ status: 'idle', set: null, fetchedAt: null, offline: true });
     expect(backend.priceCalls).toEqual([]);
+  });
+
+  it('drops a price at exactly 6 hours, not up to a minute later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    const fetchedAt = new Date(Date.now() - 6 * HOUR + 30_000).toISOString();
+    await savePrices(db, { [ID]: priceSet({ 'VG+': 22 }) }, fetchedAt);
+    backend.online = false;
+    setNavigatorOnline(false);
+    const { result } = renderHook(() => usePrices(ID), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const expiry = Date.parse(fetchedAt) + 6 * HOUR;
+    // Still showing a moment before the 6 hours are up.
+    await act(async () => {
+      vi.advanceTimersByTime(expiry - Date.now() - 1);
+    });
+    expect(result.current.status).toBe('ready');
+    // Gone at 6 hours, well before the next minute check.
+    await act(async () => {
+      vi.advanceTimersByTime(expiry - Date.now());
+    });
+    expect(Date.now() - expiry).toBeLessThan(MINUTE / 2);
+    expect(result.current).toMatchObject({ status: 'idle', set: null, offline: true });
+  });
+
+  it('a price that went stale without signal is asked for again when signal returns', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    await savePrices(db, { [ID]: priceSet({ 'VG+': 22 }) }, new Date(Date.now() - 5 * HOUR - 59 * MINUTE).toISOString());
+    backend.online = false;
+    setNavigatorOnline(false);
+    const { result } = renderHook(() => usePrices(ID), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await act(async () => {
+      vi.advanceTimersByTime(2 * MINUTE);
+    });
+    expect(result.current.status).toBe('idle');
+    backend.online = true;
+    setNavigatorOnline(true);
+    backend.priceSets.set(ID, priceSet({ 'VG+': 30 }));
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(result.current.set?.grades['VG+']).toBe(30));
+    expect(result.current.status).toBe('ready');
   });
 
   it('with signal, a price that goes stale is asked for again', async () => {

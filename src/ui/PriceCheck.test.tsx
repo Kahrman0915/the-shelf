@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '@/app/BackendContext';
 import type { FoundRecord, PriceSet } from '@/data/backend';
 import { db } from '@/data/db';
-import { getPriceGrade } from '@/data/prices';
+import { getPriceGrade, savePrices } from '@/data/prices';
 import type { Range } from '@/domain/price';
 import { FakeBackend } from '@/test/fakeBackend';
 import { PriceCheck, type BoughtInput } from './PriceCheck';
@@ -32,6 +32,16 @@ function setup(p: Props = {}) {
   );
   return { onBought, ...view };
 }
+
+function setNavigatorOnline(value: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  // Put back jsdom's own navigator.onLine.
+  delete (navigator as unknown as Record<string, unknown>).onLine;
+});
 
 beforeEach(async () => {
   await db.delete();
@@ -186,5 +196,32 @@ describe('PriceCheck', () => {
   it('shows the value note', async () => {
     setup({ valueNote: 'Check the label colour.' });
     expect(await screen.findByText('Check the label colour.')).toBeInTheDocument();
+  });
+
+  it('a price that goes stale without signal falls back to the estimate and says it needs signal; signal back prices it again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    const fetchedAt = new Date(Date.now() - 5 * 60 * 60_000 - 59 * 60_000).toISOString();
+    await savePrices(db, { 101: priceSet({ 'VG+': 8 }) }, fetchedAt);
+    backend.online = false;
+    setNavigatorOnline(false);
+    setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
+    expect(await screen.findByText('$8 for VG+')).toBeInTheDocument();
+    expect(screen.queryByText('~$20 – $30')).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+    expect(screen.queryByText('$8 for VG+')).toBeNull();
+    expect(screen.queryByText('Pay up to')).toBeNull();
+    expect(await screen.findByText('~$20 – $30')).toBeInTheDocument();
+    expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();
+    expect(screen.getByText('Next time, tap Get ready before the sale.')).toBeInTheDocument();
+    backend.online = true;
+    setNavigatorOnline(true);
+    backend.priceSets.set(101, priceSet({ 'VG+': 9 }));
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(await screen.findByText('$9 for VG+')).toBeInTheDocument();
+    expect(screen.queryByText('~$20 – $30')).toBeNull();
   });
 });

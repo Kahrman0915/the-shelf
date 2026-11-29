@@ -1,13 +1,14 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '@/app/BackendContext';
 import { CurrentShelfProvider } from '@/app/CurrentShelf';
 import { UndoBar, UndoProvider } from '@/app/UndoContext';
 import type { FoundRecord, PriceSet } from '@/data/backend';
 import { db, sectionsFromSet } from '@/data/db';
 import { readFunFactQueue } from '@/data/funFacts';
+import { savePrices } from '@/data/prices';
 import { KAHRMANS_NINE } from '@/domain/sections';
 import { FakeBackend } from '@/test/fakeBackend';
 import { PressingPriceScreen } from './PressingPriceScreen';
@@ -40,6 +41,12 @@ function renderScreen(state: unknown, search = '?q=evans') {
     </BackendProvider>,
   );
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  // Put back jsdom's own navigator.onLine.
+  delete (navigator as unknown as Record<string, unknown>).onLine;
+});
 
 beforeEach(async () => {
   await db.delete();
@@ -89,5 +96,21 @@ describe('PressingPriceScreen', () => {
   it('without the pressing in its state, goes to the Show screen', async () => {
     renderScreen(null);
     expect(await screen.findByText('show screen')).toBeInTheDocument();
+  });
+
+  it('a price that goes stale without signal says it needs signal, with no estimate to fall back on', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    await savePrices(db, { [WALTZ.releaseId]: priceSet({ 'VG+': 35.4 }) }, new Date(Date.now() - 6 * 60 * 60_000 + 30_000).toISOString());
+    backend.online = false;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    renderScreen({ found: WALTZ, buyable: true });
+    expect(await screen.findByText('$35 for VG+')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.queryByText('$35 for VG+')).toBeNull();
+    expect(screen.getByText('Needs signal to price this.')).toBeInTheDocument();
+    // Not on the shelf, so Get ready couldn't have fetched it.
+    expect(screen.queryByText('Next time, tap Get ready before the sale.')).toBeNull();
   });
 });

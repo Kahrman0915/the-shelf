@@ -3,7 +3,7 @@ import { useBackend } from '@/app/BackendContext';
 import { NO_SIGNAL, type PriceSet } from '@/data/backend';
 import { db } from '@/data/db';
 import { freshPrice, savePrices } from '@/data/prices';
-import { isFresh } from '@/domain/price';
+import { isFresh, PRICE_TTL_MS } from '@/domain/price';
 
 export type PricesStatus = 'idle' | 'loading' | 'ready' | 'none' | 'error';
 export type Prices = { status: PricesStatus; set: PriceSet | null; fetchedAt: string | null; error: string | null; offline: boolean; retry: () => void };
@@ -21,8 +21,9 @@ const showsPrice = (s: Shown) => s.status === 'ready' || s.status === 'none';
 
 /**
  * Discogs' suggested prices for one release. A fresh price saved on the phone shows at once; with signal, Discogs
- * is asked again and its answer saved and shown. A price is never shown at or past 6 hours: it is checked every
- * minute (and on coming back to the front), and a stale one drops to `idle`, or is asked for again with signal.
+ * is asked again and its answer saved and shown. A price is never shown at or past 6 hours: it is checked at its
+ * expiry, every minute and on coming back to the front, and a stale one drops to `idle` (marked `offline` without
+ * signal, and asked for again when signal returns), or is asked for again at once with signal.
  */
 export function usePrices(releaseId: number | null): Prices {
   const backend = useBackend();
@@ -79,27 +80,31 @@ export function usePrices(releaseId: number | null): Prices {
     if (fetchedAt === null || releaseId === null) return;
     const check = () => {
       if (isFresh(fetchedAt, Date.now())) return;
-      setState({ id: releaseId, shown: IDLE });
+      // Gone as if never fetched: without signal that's "needs signal"; with it, Discogs is asked again.
+      setState({ id: releaseId, shown: { ...IDLE, offline: isOffline() } });
       if (!isOffline()) retry();
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') check();
     };
+    // The minute check, plus one at the exact expiry, so a price never stays on screen past 6 hours.
     const timer = setInterval(check, RECHECK_MS);
+    const expiry = setTimeout(check, Math.max(0, Date.parse(fetchedAt) + PRICE_TTL_MS - Date.now()));
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       clearInterval(timer);
+      clearTimeout(expiry);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [fetchedAt, releaseId, retry]);
 
-  // Signal back: try again if there's no price showing.
+  // Signal back: ask again when there's no price showing (an error, or a price that went stale offline).
   const status = state.id === releaseId ? state.shown.status : null;
   useEffect(() => {
-    if (status !== 'error') return;
+    if (releaseId === null || (status !== 'error' && status !== 'idle')) return;
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [status, retry]);
+  }, [releaseId, status, retry]);
 
   const shown = state.id === releaseId ? state.shown : releaseId === null ? IDLE : LOADING;
   return { ...shown, retry };
