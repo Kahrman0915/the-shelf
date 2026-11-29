@@ -3,8 +3,12 @@ import type { ShelfRecord } from '@/data/schema';
 import { findDuplicate } from './recordForm';
 import { normalise } from './search';
 
+/** True when `whole` holds `part` as whole words: `bill evans trio` holds `bill evans`, `queensryche` doesn't hold `queen`. */
+const hasWords = (whole: string, part: string) => ` ${whole} `.includes(` ${part} `);
+
 /** The shelf record a Discogs card stands for, if any: the same release id, the same artist and title, or the
- *  same title by an artist whose name contains the other's (`Bill Evans` / `Bill Evans Trio`). Deleted records never match. */
+ *  same title by an artist whose name holds the other's as whole words (`Bill Evans` / `Bill Evans Trio`,
+ *  `Sade` / `Sade (2)`). Deleted records never match. */
 export function matchFound(records: ShelfRecord[], found: FoundRecord): ShelfRecord | null {
   const live = records.filter((r) => r.deletedAt === null);
   const byId = live.find((r) => r.discogsReleaseId === found.releaseId);
@@ -17,7 +21,7 @@ export function matchFound(records: ShelfRecord[], found: FoundRecord): ShelfRec
   return (
     live.find((r) => {
       const a = normalise(r.artist);
-      return a !== '' && normalise(r.title) === title && (a.includes(artist) || artist.includes(a));
+      return a !== '' && normalise(r.title) === title && (hasWords(a, artist) || hasWords(artist, a));
     }) ?? null
   );
 }

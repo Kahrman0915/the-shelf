@@ -78,6 +78,25 @@ describe('matchFound', () => {
     expect(matchFound([r], found())).toBe(r);
   });
 
+  it('matches the looser artist the other way round too', () => {
+    const r = record({ status: 'wanted', artist: 'Bill Evans Trio', title: 'Sunday at the Village Vanguard' });
+    expect(matchFound([r], found({ artist: 'Bill Evans' }))).toBe(r);
+  });
+
+  it('matches a Discogs name with a number after it', () => {
+    const r = record({ status: 'wanted', artist: 'Sade', title: 'Diamond Life' });
+    expect(matchFound([r], found({ artist: 'Sade (2)', title: 'Diamond Life' }))).toBe(r);
+  });
+
+  it('compares whole words, so Queen is not Queensrÿche', () => {
+    const queen = record({ status: 'wanted', artist: 'Queen', title: 'Greatest Hits' });
+    expect(matchFound([queen], found({ artist: 'Queensrÿche', title: 'Greatest Hits' }))).toBeNull();
+    const air = record({ status: 'wanted', artist: 'Air', title: 'Greatest Hits' });
+    expect(matchFound([air], found({ artist: 'Fairport Convention', title: 'Greatest Hits' }))).toBeNull();
+    const ryche = record({ status: 'wanted', artist: 'Queensrÿche', title: 'Greatest Hits' });
+    expect(matchFound([ryche], found({ artist: 'Queen', title: 'Greatest Hits' }))).toBeNull();
+  });
+
   it('does not grab a different album by a similar artist', () => {
     const r = record({ artist: 'Bill Evans', title: 'Sunday at the Village Vanguard' });
     expect(matchFound([r], found({ title: 'Waltz for Debby' }))).toBeNull();
