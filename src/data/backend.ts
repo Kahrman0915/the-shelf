@@ -1,7 +1,12 @@
+import type { PriceSet } from '../../supabase/functions/_shared/prices';
 import type { FoundRecord, Identified } from '../../supabase/functions/_shared/shape';
 import type { NewRecordRow, NewSectionRow, RecordPatchRow, SectionPatchRow, SuggestionPatchRow } from './rowMapping';
 
 export type { FoundRecord, Identified, Read } from '../../supabase/functions/_shared/shape';
+export type { PriceGrade, PriceSet } from '../../supabase/functions/_shared/prices';
+
+/** A pressing looked up by its parts rather than free text. */
+export type PressingQuery = { artist: string; title: string; catno?: string };
 
 /** Everything the app needs from the server. Screens use this, never Supabase directly. */
 export type SignedIn = { userId: string; email: string };
@@ -49,7 +54,9 @@ export interface Backend extends ShelfSource, ShelfWriter {
   invite(shelfId: string, email: string, invitedBy: string): Promise<void>;
   signOut(): Promise<void>;
   /** Looks a record up on Discogs. Resolves [] for a query under 2 characters without calling the server. Results are never stored. */
-  searchDiscogs(query: string): Promise<FoundRecord[]>;
+  searchDiscogs(query: string | PressingQuery, opts?: { perPage?: 6 | 12 }): Promise<FoundRecord[]>;
+  /** Discogs' suggested prices for up to 7 releases. A release Discogs has no price for is null. `remaining` is Discogs' request allowance, when it said. Never stored on the server. */
+  discogsPrices(releaseIds: number[]): Promise<{ prices: Record<number, PriceSet | null>; remaining: number | null }>;
   /** Has Claude read a sleeve (front, and the back when there is one) and look it up on Discogs. Photos are sent, never stored. */
   identifyRecord(front: ArrayBuffer, back: ArrayBuffer | null): Promise<Identified>;
   /** A sourced fun fact about a record, or null when none was found or the answer came without a source. */
@@ -80,6 +87,9 @@ export const SHELF_LOADING = 'Your shelf is still loading. Try again in a moment
 export const DISCOGS_MESSAGES = {
   rateLimited: 'Too many searches at once. Wait a minute and try again.',
   down: 'Discogs isn’t responding. Try again, or fill it in by hand.',
+  busy: 'Discogs is busy. Wait a minute and try again.',
+  priceDown: 'Discogs isn’t responding. Try again.',
+  sellerSettings: 'Discogs prices need the seller settings filled in on the Discogs account.',
 };
 
 /** Shown when Claude couldn't read the sleeve or find a fact (other than having no signal). */

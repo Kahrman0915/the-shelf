@@ -1,11 +1,12 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
-import { BackendError, CLAUDE_DOWN, COVERS_BUCKET, DISCOGS_MESSAGES, NO_SIGNAL, NOT_ENOUGH_RATINGS, REJECTED, SIGN_IN_AGAIN, SUGGEST_DOWN, type Backend, type FoundRecord, type Identified, type Invite, type Member, type SignedIn } from './backend';
+import { BackendError, CLAUDE_DOWN, COVERS_BUCKET, DISCOGS_MESSAGES, NO_SIGNAL, NOT_ENOUGH_RATINGS, REJECTED, SIGN_IN_AGAIN, SUGGEST_DOWN, type Backend, type FoundRecord, type Identified, type Invite, type Member, type PriceSet, type SignedIn } from './backend';
 import { AUTH_STORAGE_KEY, fetchWithTimeout, readConfig, supabase } from './supabase';
 
 const PAGE = 1000;
 
 /** The function's own limit: it waits on Discogs, so it gets longer than the shelf's 15 s. */
 export const DISCOGS_TIMEOUT_MS = 20_000;
+const DISCOGS_PRICES_LONG_TIMEOUT_MS = 60_000;
 const IDENTIFY_TIMEOUT_MS = 30_000;
 const FUN_FACT_TIMEOUT_MS = 45_000;
 /** The function's own budget is 50 s (Claude gets 35 s of it), so the app waits a little longer. */
@@ -108,6 +109,43 @@ async function callClaudeFunction<T>(client: SupabaseClient, name: string, body:
     return (await res.json()) as T;
   } catch {
     throw new BackendError(down);
+  }
+}
+
+/** Calls a Discogs-backed function as the signed-in person and returns its JSON. `says` is what 429, 409 and any other failure turn into. */
+async function callDiscogs(
+  client: SupabaseClient,
+  name: string,
+  body: unknown,
+  timeoutMs: number,
+  says: { rateLimited: string; sellerSettings: string; down: string },
+): Promise<unknown> {
+  const { data, error } = await client.auth.getSession();
+  if (error) throw new BackendError(offlineLooking(error) ? NO_SIGNAL : error.message);
+  if (!data.session) throw new BackendError('Sign in again to search.');
+  const { url, key } = readConfig(import.meta.env as Record<string, string | undefined>);
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(timeoutMs)(`${url}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    // A timeout means Discogs (or the function) is slow, not that the phone lost signal:
+    // only an offline phone or a failed connection (fetch rejects with a TypeError) is no signal.
+    const err = e as Error;
+    const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || err instanceof TypeError || (!abortedLooking(err) && offlineLooking(err));
+    throw new BackendError(offline ? NO_SIGNAL : says.down);
+  }
+  if (res.status === 401) throw new BackendError('Sign in again to search.');
+  if (res.status === 429) throw new BackendError(says.rateLimited);
+  if (res.status === 409) throw new BackendError(says.sellerSettings);
+  if (!res.ok) throw new BackendError(says.down);
+  try {
+    return await res.json();
+  } catch {
+    throw new BackendError(says.down);
   }
 }
 
@@ -307,35 +345,38 @@ export function supabaseBackend(client: SupabaseClient = supabase()): Backend {
       if (error) photoFailure(error as PhotoError);
     },
 
-    async searchDiscogs(query): Promise<FoundRecord[]> {
-      const q = query.trim();
-      if (q.length < 2 || q.length > MAX_QUERY) return [];
-      const { data, error } = await client.auth.getSession();
-      if (error) throw new BackendError(offlineLooking(error) ? NO_SIGNAL : error.message);
-      if (!data.session) throw new BackendError('Sign in again to search.');
-      const { url, key } = readConfig(import.meta.env as Record<string, string | undefined>);
-      let res: Response;
-      try {
-        res = await fetchWithTimeout(DISCOGS_TIMEOUT_MS)(`${url}/functions/v1/discogs-search`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: key, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: q }),
-        });
-      } catch (e) {
-        // A timeout means Discogs (or the function) is slow, not that the phone lost signal:
-        // only an offline phone or a failed connection (fetch rejects with a TypeError) is no signal.
-        const err = e as Error;
-        const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || err instanceof TypeError || (!abortedLooking(err) && offlineLooking(err));
-        throw new BackendError(offline ? NO_SIGNAL : DISCOGS_MESSAGES.down);
+    async searchDiscogs(query, opts): Promise<FoundRecord[]> {
+      let body: Record<string, unknown>;
+      if (typeof query === 'string') {
+        const q = query.trim();
+        if (q.length < 2 || q.length > MAX_QUERY) return [];
+        body = { query: q };
+      } else {
+        const artist = query.artist.trim();
+        const title = query.title.trim();
+        if (!artist || !title) return [];
+        const catno = query.catno?.trim();
+        body = { artist, title, catno: catno || undefined };
       }
-      if (res.status === 401) throw new BackendError('Sign in again to search.');
-      if (res.status === 429) throw new BackendError(DISCOGS_MESSAGES.rateLimited);
-      if (!res.ok) throw new BackendError(DISCOGS_MESSAGES.down);
-      try {
-        return ((await res.json()) as { results: FoundRecord[] }).results;
-      } catch {
-        throw new BackendError(DISCOGS_MESSAGES.down);
-      }
+      if (opts?.perPage) body.perPage = opts.perPage;
+      const res = await callDiscogs(client, 'discogs-search', body, DISCOGS_TIMEOUT_MS, {
+        rateLimited: DISCOGS_MESSAGES.rateLimited,
+        sellerSettings: DISCOGS_MESSAGES.down,
+        down: DISCOGS_MESSAGES.down,
+      });
+      return (res as { results: FoundRecord[] }).results;
+    },
+
+    async discogsPrices(releaseIds) {
+      const timeout = releaseIds.length <= 2 ? DISCOGS_TIMEOUT_MS : DISCOGS_PRICES_LONG_TIMEOUT_MS;
+      const res = (await callDiscogs(client, 'discogs-prices', { releaseIds }, timeout, {
+        rateLimited: DISCOGS_MESSAGES.busy,
+        sellerSettings: DISCOGS_MESSAGES.sellerSettings,
+        down: DISCOGS_MESSAGES.priceDown,
+      })) as { prices?: Record<string, PriceSet | null>; remaining?: number | null };
+      const prices: Record<number, PriceSet | null> = {};
+      for (const [id, set] of Object.entries(res.prices ?? {})) prices[Number(id)] = set;
+      return { prices, remaining: typeof res.remaining === 'number' ? res.remaining : null };
     },
 
     async identifyRecord(front, back): Promise<Identified> {

@@ -4,7 +4,7 @@ import { KAHRMANS_NINE, STARTER_SET, sectionIdFor } from '@/domain/sections';
 import { FakeBackend } from '@/test/fakeBackend';
 import { deleteRecord, editRecord, FORM_FIELDS, perform, type Ctx, type RecordFields } from './actions';
 import { pushOutbox } from './courier';
-import { ShelfDB, writeSession } from './db';
+import { clearPhone, ShelfDB, writeSession } from './db';
 import { applyPostcard } from './outbox';
 import { newRecordToRow, recordToRow } from './rowMapping';
 import { RecordSchema, SectionSchema, type Section, type ShelfRecord } from './schema';
@@ -354,7 +354,44 @@ describe('version 8', () => {
     expect((await db.outbox.toArray()).map((p) => [p.kind, p.fields])).toEqual([['record.patch', { year: 1960 }]]);
     expect((await db.meta.get(`lastPulledAt:${SHELF}`))?.value).toBe(OLD);
     expect(await db.suggestions.count()).toBe(0);
-    expect(db.verno).toBe(8);
+    expect(db.verno).toBeGreaterThanOrEqual(8);
+    db.close();
+  });
+});
+
+describe('version 9', () => {
+  it('opens a version-8 notebook with its records and outbox intact, and clearPhone empties prices and prepared', async () => {
+    const v8 = new Dexie(name);
+    v8.version(8).stores({
+      records: 'id, shelfId, status, sectionId, importKey',
+      ratings: '[recordId+userId], recordId, userId',
+      members: '[shelfId+userId], shelfId',
+      meta: 'key',
+      outbox: '++seq, recordId, state',
+      photos: 'path',
+      photoDrafts: 'side',
+      sections: 'id, shelfId',
+      suggestions: 'id, shelfId',
+    });
+    const sectionId = sectionIdFor(SHELF, 'jazz');
+    const rec = { ...savedBeforeDetails(OLD_A), funFact: null, funFactSource: null, coverImageUrl: null, sectionId, genre: undefined };
+    delete (rec as Record<string, unknown>).genre;
+    await v8.table('records').put(rec);
+    await v8.table('outbox').add({ shelfId: SHELF, userId: ME, createdAt: OLD, state: 'waiting', reason: null, kind: 'record.patch', recordId: OLD_A, fields: { year: 1960 } });
+    v8.close();
+
+    const db = new ShelfDB(name);
+    expect(await db.records.toArray()).toEqual([rec]);
+    expect((await db.outbox.toArray()).map((p) => [p.kind, p.fields])).toEqual([['record.patch', { year: 1960 }]]);
+    expect(await db.prices.count()).toBe(0);
+    expect(await db.prepared.count()).toBe(0);
+    expect(db.verno).toBe(9);
+
+    await db.prices.put({ releaseId: 1, set: null, fetchedAt: NOW });
+    await db.prepared.put({ recordId: OLD_A, pressings: [], fetchedAt: NOW });
+    await clearPhone(db);
+    expect(await db.prices.count()).toBe(0);
+    expect(await db.prepared.count()).toBe(0);
     db.close();
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackendError, NO_SIGNAL, type ShelfSource, type ShelfWriter } from './backend';
 import { discardPostcard, retryPostcard, syncOnce } from './courier';
 import { db as defaultDb, type ShelfDB } from './db';
+import { purgeStale } from './prices';
 import { RowError } from './rowMapping';
 
 export type SyncProblem = { kind: 'no-signal' } | { kind: 'failed'; message: string };
@@ -81,19 +82,27 @@ export function useSync(
       },
     };
 
+    const purge = () => {
+      purgeStale(database, Date.now()).catch((e) => console.error('Couldn’t clear old Discogs prices', e));
+    };
     const whenVisible = () => {
       if (document.visibilityState === 'visible') void sync();
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') purge();
+      whenVisible();
+    };
     const onOnline = () => void sync();
 
+    purge();
     void sync();
     window.addEventListener('online', onOnline);
-    document.addEventListener('visibilitychange', whenVisible);
+    document.addEventListener('visibilitychange', onVisibility);
     const timer = window.setInterval(whenVisible, EVERY_MS);
     return () => {
       live = false;
       window.removeEventListener('online', onOnline);
-      document.removeEventListener('visibilitychange', whenVisible);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
   }, [backend, shelfId, database]);

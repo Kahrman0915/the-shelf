@@ -810,3 +810,74 @@ describe('supabaseBackend().suggestRecords', () => {
     }
   });
 });
+
+describe('supabaseBackend().discogsPrices and object queries', () => {
+  const withSession = (session: { access_token: string } | null) =>
+    ({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session }, error: null }) } }) as never;
+  const reply = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
+  const set = { currency: 'USD', grades: { 'VG+': 22 }, fetchedAt: '2026-11-29T10:00:00.000Z' };
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'pub-key');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('turns prices keys back into numbers and returns remaining', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { prices: { '11': set, '12': null }, remaining: 42 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await supabaseBackend(withSession({ access_token: 'tok' })).discogsPrices([11, 12]);
+    expect(out).toEqual({ prices: { 11: set, 12: null }, remaining: 42 });
+    expect(Object.keys(out.prices)).toEqual(['11', '12']);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://example.supabase.co/functions/v1/discogs-prices');
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', apikey: 'pub-key' });
+    expect(JSON.parse(init.body)).toEqual({ releaseIds: [11, 12] });
+  });
+
+  it.each([
+    [401, 'Sign in again to search.'],
+    [429, DISCOGS_MESSAGES.busy],
+    [409, DISCOGS_MESSAGES.sellerSettings],
+    [502, DISCOGS_MESSAGES.priceDown],
+    [500, DISCOGS_MESSAGES.priceDown],
+  ])('turns a %s into its message', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(status, {})));
+    await expect(supabaseBackend(withSession({ access_token: 't' })).discogsPrices([1])).rejects.toThrow(message);
+  });
+
+  it('has no signal when offline, and asks to sign in with no session', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(supabaseBackend(withSession({ access_token: 't' })).discogsPrices([1])).rejects.toThrow(NO_SIGNAL);
+    await expect(supabaseBackend(withSession(null)).discogsPrices([1])).rejects.toThrow('Sign in again to search.');
+  });
+
+  it('gives 20 s for up to 2 ids and 60 s for 3', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => reply(200, { prices: {}, remaining: null })));
+    const b = supabaseBackend(withSession({ access_token: 't' }));
+    await b.discogsPrices([1, 2]);
+    expect(timeout).toHaveBeenLastCalledWith(20_000);
+    await b.discogsPrices([1, 2, 3]);
+    expect(timeout).toHaveBeenLastCalledWith(60_000);
+    timeout.mockRestore();
+  });
+
+  it('sends { artist, title, catno, perPage } for an object query, and resolves [] when artist or title is blank', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => reply(200, { results: [], remaining: 9 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const b = supabaseBackend(withSession({ access_token: 't' }));
+    await b.searchDiscogs({ artist: ' Sade ', title: 'Diamond Life', catno: 'EPC 26044' }, { perPage: 12 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ artist: 'Sade', title: 'Diamond Life', catno: 'EPC 26044', perPage: 12 });
+    expect(await b.searchDiscogs({ artist: ' ', title: 'x' })).toEqual([]);
+    expect(await b.searchDiscogs({ artist: 'x', title: '' })).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await b.searchDiscogs('sade', { perPage: 12 });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ query: 'sade', perPage: 12 });
+    await b.searchDiscogs('sade');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ query: 'sade' });
+  });
+});

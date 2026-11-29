@@ -1,6 +1,6 @@
 import collection from '../../collection.json';
 import { KAHRMANS_NINE, type SectionSeed } from '@/domain/sections';
-import { BackendError, CLAUDE_DOWN, DISCOGS_MESSAGES, NO_SIGNAL, NOT_ENOUGH_RATINGS, REJECTED, SUGGEST_DOWN, type Backend, type FoundRecord, type Identified, type Invite, type Member, type SignedIn } from '@/data/backend';
+import { BackendError, CLAUDE_DOWN, DISCOGS_MESSAGES, NO_SIGNAL, NOT_ENOUGH_RATINGS, REJECTED, SUGGEST_DOWN, type Backend, type FoundRecord, type Identified, type Invite, type Member, type PressingQuery, type PriceSet, type SignedIn } from '@/data/backend';
 import { sectionsFromSet } from '@/data/db';
 import { importCollection } from '@/data/importCollection';
 import { ratingToRow, recordToRow, sectionToRow, type NewRecordRow, type NewSectionRow, type RatingRow, type RecordPatchRow, type RecordRow, type SectionPatchRow, type SectionRow, type SuggestionPatchRow, type SuggestionRow } from '@/data/rowMapping';
@@ -33,7 +33,15 @@ export class FakeBackend implements Backend {
   /** Makes searchDiscogs() fail the way the real one does. */
   discogsFails: 'rate-limited' | 'down' | null = null;
   /** Every query that reached the "server" (under-2-character ones never do). */
-  discogsCalls: string[] = [];
+  discogsCalls: (string | PressingQuery)[] = [];
+  /** What discogsPrices() answers for a release id (null = Discogs has no price). Unknown ids answer null. */
+  priceSets = new Map<number, PriceSet | null>();
+  /** Makes discogsPrices() fail the way the real one does. */
+  pricesFail: 'rate-limited' | 'down' | 'seller-settings' | null = null;
+  /** The ids of each discogsPrices() call. */
+  priceCalls: number[][] = [];
+  /** What discogsPrices() reports as Discogs' request allowance left. */
+  remaining: number | null = null;
   /** What identifyRecord() returns. */
   identified: Identified = { read: { artist: null, title: null, barcode: null, catalog: null, label: null }, match: 'none', results: [] };
   /** What findFunFact() returns, keyed by `${artist}|${title}`; a missing key means no fact found. */
@@ -167,14 +175,26 @@ export class FakeBackend implements Backend {
     this.guard();
   }
 
-  async searchDiscogs(query: string): Promise<FoundRecord[]> {
-    const q = query.trim();
-    if (q.length < 2) return [];
+  async searchDiscogs(query: string | PressingQuery, _opts?: { perPage?: 6 | 12 }): Promise<FoundRecord[]> {
+    if (typeof query === 'string') {
+      if (query.trim().length < 2) return [];
+    } else if (!query.artist.trim() || !query.title.trim()) return [];
     this.guard();
-    this.discogsCalls.push(q);
+    this.discogsCalls.push(typeof query === 'string' ? query.trim() : query);
     if (this.discogsFails === 'rate-limited') throw new BackendError(DISCOGS_MESSAGES.rateLimited);
     if (this.discogsFails === 'down') throw new BackendError(DISCOGS_MESSAGES.down);
     return this.discogsResults.map((r) => ({ ...r }));
+  }
+
+  async discogsPrices(releaseIds: number[]): Promise<{ prices: Record<number, PriceSet | null>; remaining: number | null }> {
+    this.guard();
+    this.priceCalls.push([...releaseIds]);
+    if (this.pricesFail === 'rate-limited') throw new BackendError(DISCOGS_MESSAGES.busy);
+    if (this.pricesFail === 'down') throw new BackendError(DISCOGS_MESSAGES.priceDown);
+    if (this.pricesFail === 'seller-settings') throw new BackendError(DISCOGS_MESSAGES.sellerSettings);
+    const prices: Record<number, PriceSet | null> = {};
+    for (const id of releaseIds) prices[id] = this.priceSets.get(id) ?? null;
+    return { prices, remaining: this.remaining };
   }
 
   async identifyRecord(_front: ArrayBuffer, _back: ArrayBuffer | null): Promise<Identified> {

@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
 import { BackendError, type Member } from './backend';
 import type { Postcard } from './outbox';
+import type { Prepared, CachedPrice } from './prices';
 import type { DraftPhoto, StoredPhoto } from './photos';
 import { KAHRMANS_NINE, LEGACY_GENRES, STARTER_SET, sectionIdFor, type LegacyGenre, type SectionSeed } from '@/domain/sections';
 import type { Rating, Section, ShelfRecord, Suggestion } from './schema';
@@ -18,6 +19,8 @@ export class ShelfDB extends Dexie {
   photoDrafts!: EntityTable<DraftPhoto, 'side'>;
   sections!: EntityTable<Section, 'id'>;
   suggestions!: EntityTable<Suggestion, 'id'>;
+  prices!: EntityTable<CachedPrice, 'releaseId'>;
+  prepared!: EntityTable<Prepared, 'recordId'>;
 
   constructor(name = 'the-shelf') {
     super(name);
@@ -141,6 +144,20 @@ export class ShelfDB extends Dexie {
       sections: 'id, shelfId',
       suggestions: 'id, shelfId',
     });
+    // Discogs prices and "get ready" pressings, kept 6 hours. No upgrade step and no re-pull.
+    this.version(9).stores({
+      records: 'id, shelfId, status, sectionId, importKey',
+      ratings: '[recordId+userId], recordId, userId',
+      members: '[shelfId+userId], shelfId',
+      meta: 'key',
+      outbox: '++seq, recordId, state',
+      photos: 'path',
+      photoDrafts: 'side',
+      sections: 'id, shelfId',
+      suggestions: 'id, shelfId',
+      prices: 'releaseId',
+      prepared: 'recordId',
+    });
   }
 }
 
@@ -205,7 +222,7 @@ export async function writeSession(database: ShelfDB, session: RememberedSession
   await database.meta.put({ key: SESSION_KEY, value: JSON.stringify(session) });
 }
 
-const everything = (d: ShelfDB) => [d.records, d.ratings, d.members, d.meta, d.outbox, d.photos, d.photoDrafts, d.sections, d.suggestions];
+const everything = (d: ShelfDB) => [d.records, d.ratings, d.members, d.meta, d.outbox, d.photos, d.photoDrafts, d.sections, d.suggestions, d.prices, d.prepared];
 
 /** Call inside a rw transaction over everything(). */
 async function clearAll(d: ShelfDB): Promise<void> {

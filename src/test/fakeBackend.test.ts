@@ -43,6 +43,42 @@ describe('FakeBackend', () => {
     expect(await b.invites(SHELF)).toEqual([{ email: 'megan@example.com', acceptedAt: null }]);
   });
 
+  describe('discogs prices', () => {
+    const set = { currency: 'USD', grades: { 'VG+': 22 as number }, fetchedAt: '2026-11-29T10:00:00.000Z' };
+
+    it('returns canned prices, null for unknown ids, remaining, and records each call', async () => {
+      const b = new FakeBackend({});
+      b.priceSets.set(1, set);
+      b.priceSets.set(2, null);
+      b.remaining = 40;
+      expect(await b.discogsPrices([1, 2, 3])).toEqual({ prices: { 1: set, 2: null, 3: null }, remaining: 40 });
+      expect(b.priceCalls).toEqual([[1, 2, 3]]);
+    });
+
+    it('fails with the plain-words messages when told to', async () => {
+      const b = new FakeBackend({});
+      b.pricesFail = 'rate-limited';
+      await expect(b.discogsPrices([1])).rejects.toThrow(DISCOGS_MESSAGES.busy);
+      b.pricesFail = 'down';
+      await expect(b.discogsPrices([1])).rejects.toThrow(DISCOGS_MESSAGES.priceDown);
+      b.pricesFail = 'seller-settings';
+      await expect(b.discogsPrices([1])).rejects.toThrow(DISCOGS_MESSAGES.sellerSettings);
+    });
+
+    it('has no signal when offline', async () => {
+      const b = new FakeBackend({});
+      b.online = false;
+      await expect(b.discogsPrices([1])).rejects.toThrow(NO_SIGNAL);
+    });
+
+    it('records object queries and skips a blank artist or title', async () => {
+      const b = new FakeBackend({});
+      await b.searchDiscogs({ artist: 'Sade', title: 'Diamond Life' });
+      expect(await b.searchDiscogs({ artist: '', title: 'x' })).toEqual([]);
+      expect(b.discogsCalls).toEqual([{ artist: 'Sade', title: 'Diamond Life' }]);
+    });
+  });
+
   describe('discogs search', () => {
     const found: FoundRecord = { releaseId: 7, artist: 'Sade', title: 'Diamond Life', label: null, catalog: null, year: 1984, format: 'LP', country: null, genres: [], styles: [], thumb: null };
 
