@@ -8,7 +8,7 @@ import { sectionIdFor } from '@/domain/sections';
 import { FakeBackend } from '@/test/fakeBackend';
 import { BackendProvider } from './BackendContext';
 import { CurrentShelfProvider } from './CurrentShelf';
-import { GetReadyProvider, useGetReady } from './GetReadyContext';
+import { GetReadyProvider, stopGetReady, useGetReady } from './GetReadyContext';
 
 const SHELF = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -106,6 +106,32 @@ describe('GetReadyContext', () => {
     expect(state().running).toBe(true);
     act(() => setVisibility('visible'));
     await waitFor(() => expect(state()).toEqual({ running: false, done: 2, total: 2, message: null }));
+  });
+
+  it('stopGetReady (sign-out, before the phone is cleared) waits for the run to settle and saves nothing more', async () => {
+    await db.records.put(want(3));
+    const release = holdSecondPrices();
+    renderProbe();
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(backend.priceCalls).toHaveLength(2));
+    let settled = false;
+    const stopping = stopGetReady().then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 20));
+    // Still waiting on the prices call in flight.
+    expect(settled).toBe(false);
+    await release();
+    await act(() => stopping);
+    expect(await db.prepared.get(id(2))).toBeUndefined();
+    expect(backend.discogsCalls).toHaveLength(2);
+    expect(state().running).toBe(false);
+    // Not stuck: staying signed in (changes still waiting), Get ready can run again.
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(state()).toEqual({ running: false, done: 3, total: 3, message: null }));
+  });
+
+  it('stopGetReady with nothing running settles at once', async () => {
+    renderProbe();
+    await expect(stopGetReady()).resolves.toBeUndefined();
   });
 
   it('stops quietly when signed out (the provider goes), with no more requests', async () => {

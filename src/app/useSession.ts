@@ -10,6 +10,7 @@ import {
   unsentFromPreviousPerson,
   type ShelfDB,
 } from '@/data/db';
+import { stopGetReady } from './GetReadyContext';
 
 export type Session =
   | { state: 'loading' }
@@ -137,6 +138,8 @@ export function useSession(backend: Backend, db: ShelfDB) {
   /** Today's sign-out: clears the phone, unsent changes included. */
   const signOutAndDelete = async () => {
     await forgetLogin();
+    // A Get ready save landing after the clear would leave prices behind.
+    await stopGetReady();
     await clearPhone(db);
     setSession({ state: 'signed-out' });
   };
@@ -146,6 +149,8 @@ export function useSession(backend: Backend, db: ShelfDB) {
    *  so a change saved meanwhile survives. */
   const signOut = async (): Promise<{ unsent: number } | null> => {
     await pushOutbox(db, backend);
+    // A Get ready save landing after the clear would leave prices behind.
+    await stopGetReady();
     // Counted in the clearing transaction, so a send landing just after can't make it "0 changes".
     const unsent = await clearPhoneIfNothingWaiting(db);
     if (unsent > 0) return { unsent };
