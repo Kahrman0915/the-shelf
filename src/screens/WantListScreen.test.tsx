@@ -1,20 +1,24 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '@/app/BackendContext';
 import { CurrentShelfProvider } from '@/app/CurrentShelf';
+import { GetReadyProvider } from '@/app/GetReadyContext';
 import { SyncContext } from '@/app/SyncContext';
 import { UndoBar, UndoProvider } from '@/app/UndoContext';
-import { NOT_ENOUGH_RATINGS, SIGN_IN_AGAIN, SUGGEST_DOWN, BackendError } from '@/data/backend';
+import { NOT_ENOUGH_RATINGS, SIGN_IN_AGAIN, SUGGEST_DOWN, BackendError, type PriceSet } from '@/data/backend';
 import { db, sectionsFromSet, writeSession } from '@/data/db';
 import { pullShelf } from '@/data/sync';
 import { ratingToRow, recordToRow, sectionToRow, suggestionToRow } from '@/data/rowMapping';
 import type { Rating, ShelfRecord, Suggestion } from '@/data/schema';
 import { KAHRMANS_NINE, sectionIdFor } from '@/domain/sections';
+import { PRICE_TTL_MS } from '@/domain/price';
 import type { FoundRecord } from '@/data/backend';
+import { clockTime } from '@/ui/clockTime';
 import { clearDiscogsDetailCache } from '@/ui/useDiscogsDetail';
 import { FakeBackend } from '@/test/fakeBackend';
+import { PriceCheckScreen } from './PriceCheckScreen';
 import { WantListScreen } from './WantListScreen';
 
 // A lookup that never answers is given up on after this long (20 s in the app).
@@ -32,6 +36,17 @@ function record(n: number, artist: string, title: string, p: Partial<ShelfRecord
     notes: null, discogsReleaseId: null, coverPath: null, backPath: null, funFact: null, funFactSource: null, coverImageUrl: null, boughtAt: null, addedBy: ME,
     createdAt: T, updatedAt: T, deletedAt: null, importKey: null, ...p,
   };
+}
+
+/** Stands in for the Record screen: its Check price opens the price check. */
+function RecordStub() {
+  const { id: recordId } = useParams();
+  return (
+    <>
+      <p>Record screen</p>
+      <Link to={`/price/${recordId}`}>Check price</Link>
+    </>
+  );
 }
 
 const rating = (n: number): Rating => ({ recordId: id(n), userId: ME, value: 4, updatedAt: T });
@@ -74,15 +89,18 @@ async function setup(seed: Seed = {}, { followSync = false, results = [], fails 
     <BackendProvider backend={backend}>
       <CurrentShelfProvider value={shelf}>
         <SyncContext.Provider value={sync}>
-          <UndoProvider>
-            <MemoryRouter initialEntries={['/want']}>
-              <Routes>
-                <Route path="/want" element={<WantListScreen />} />
-                <Route path="/record/:id" element={<p>Record screen</p>} />
-              </Routes>
-            </MemoryRouter>
-            <UndoBar />
-          </UndoProvider>
+          <GetReadyProvider>
+            <UndoProvider>
+              <MemoryRouter initialEntries={['/want']}>
+                <Routes>
+                  <Route path="/want" element={<WantListScreen />} />
+                  <Route path="/record/:id" element={<RecordStub />} />
+                  <Route path="/price/:id" element={<PriceCheckScreen />} />
+                </Routes>
+              </MemoryRouter>
+              <UndoBar />
+            </UndoProvider>
+          </GetReadyProvider>
         </SyncContext.Provider>
       </CurrentShelfProvider>
     </BackendProvider>,
@@ -113,7 +131,7 @@ describe('WantListScreen', () => {
     await screen.findByRole('heading', { name: 'Suggested for you (1)' });
     await screen.findByRole('heading', { name: 'Wanted (1)' });
     await screen.findByRole('heading', { name: 'Upgrades (1)' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Wanted (1)', 'Upgrades (1)', 'Suggested for you (1)']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Get ready for the sale', 'Wanted (1)', 'Upgrades (1)', 'Suggested for you (1)']);
   });
 
   it('lists wanted records by artist then title, and a tap opens the record', async () => {
@@ -423,5 +441,71 @@ describe('WantListScreen suggestion details from Discogs', () => {
     const before = await db.suggestions.get(id(901));
     await screen.findByText('Ahmad Jamal — The Awakening');
     expect(await db.suggestions.get(id(901))).toEqual(before);
+  });
+});
+
+describe('WantListScreen get ready for the sale', () => {
+  const ASCENSION: FoundRecord = {
+    releaseId: 2001, artist: 'John Coltrane', title: 'Ascension', label: 'Impulse!', catalog: 'A-95', year: 1965,
+    format: 'Vinyl, LP, Album, Mono', country: 'US', genres: ['Jazz'], styles: [], thumb: 'https://img/2001.jpg',
+  };
+  const priceSet: PriceSet = { currency: 'USD', grades: { 'VG+': 25 }, fetchedAt: T };
+
+  /** The line once everything is fetched: the earliest prepared fetch plus 6 hours. */
+  async function readyLine(n: number) {
+    await waitFor(async () => expect(await db.prepared.count()).toBe(n));
+    const earliest = Math.min(...(await db.prepared.toArray()).map((p) => Date.parse(p.fetchedAt)));
+    return `Ready until ${clockTime(new Date(earliest + PRICE_TTL_MS).toISOString())} · ${n} ${n === 1 ? 'want' : 'wants'}`;
+  }
+
+  it('fetches each want, showing how far it has got, then how long it lasts', async () => {
+    const backend = await setup(
+      { records: [record(1, 'John Coltrane', 'Ascension', { status: 'wanted' }), record(2, 'Bill Evans', 'Explorations', { wantsUpgrade: true })] },
+      { results: [ASCENSION] },
+    );
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    backend.beforePrices = (call) => (call === 1 ? held : undefined);
+    expect(await screen.findByRole('heading', { name: 'Get ready for the sale' })).toBeInTheDocument();
+    expect(screen.getByText('Fetches prices so they work without signal. Lasts 6 hours.')).toBeInTheDocument();
+    expect(screen.getByText('Not ready for the sale')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Get ready' }));
+    expect(await screen.findByRole('button', { name: 'Getting ready… 1 of 2' })).toBeDisabled();
+    await act(async () => release());
+    expect(await screen.findByText(await readyLine(2))).toBeInTheDocument();
+    expect(screen.queryByText('Not ready for the sale')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Get ready' })).toBeEnabled();
+  });
+
+  it('says how far it got when the signal goes', async () => {
+    const backend = await setup({ records: [record(1, 'John Coltrane', 'Ascension', { status: 'wanted' })] }, { results: [ASCENSION] });
+    backend.online = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'Get ready' }));
+    expect(await screen.findByText('Got 0 of 1 ready. Try again with signal.')).toBeInTheDocument();
+    expect(screen.getByText('Not ready for the sale')).toBeInTheDocument();
+  });
+
+  it('is not shown with nothing on the want list', async () => {
+    await setup({ records: [record(1, 'Owned One', 'On the shelf')] });
+    await screen.findByText('Nothing on your want list yet.');
+    expect(screen.queryByText('Get ready for the sale')).toBeNull();
+    expect(screen.queryByText('Not ready for the sale')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Get ready' })).toBeNull();
+  });
+
+  it('after getting ready, a want’s price check works without signal from what was fetched', async () => {
+    const backend = await setup({ records: [record(1, 'John Coltrane', 'Ascension', { status: 'wanted', year: 1966 })] }, { results: [ASCENSION] });
+    backend.priceSets.set(2001, priceSet);
+    await userEvent.click(await screen.findByRole('button', { name: 'Get ready' }));
+    expect(await screen.findByText(await readyLine(1))).toBeInTheDocument();
+    expect(backend.priceCalls).toEqual([[2001]]);
+    setOnline(false);
+    backend.online = false;
+    await userEvent.click(screen.getByRole('link', { name: /Ascension/ }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Check price' }));
+    await userEvent.click(await screen.findByRole('button', { name: /1965 · Impulse! · A-95/ }));
+    expect(await screen.findByText('$25 for VG+')).toBeInTheDocument();
+    expect(backend.priceCalls).toEqual([[2001]]);
+    expect(document.querySelector('img[src^="https://img/"]')).toBeNull();
   });
 });

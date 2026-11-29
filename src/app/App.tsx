@@ -20,6 +20,7 @@ import { OpeningSplash } from '@/ui/ShelfIntro';
 import { RecordScreen } from '@/screens/RecordScreen';
 import { useBackend } from './BackendContext';
 import { CurrentShelfProvider } from './CurrentShelf';
+import { GetReadyProvider } from './GetReadyContext';
 import { SignOutButton } from './SignOutButton';
 import { isShowPath } from './routes';
 import { SyncProvider } from './SyncContext';
@@ -124,28 +125,30 @@ export default function App() {
     <CurrentShelfProvider value={{ shelfId: session.shelfId, userId: session.user.userId, email: session.user.email, signOut, signOutAndDelete }}>
       <SyncProvider backend={backend} shelfId={session.shelfId}>
         <FunFactRunner />
-        <UndoProvider>
-          <Routes>
-            <Route
-              path="/"
-              element={startInShow ? <RedirectOnce to="/show" onDone={() => setStartInShow(false)} /> : <ShelfScreen />}
-            />
-            <Route path="/add" element={<AddScreen />} />
-            <Route path="/want" element={<WantListScreen />} />
-            <Route path="/want/add" element={<AddWantScreen />} />
-            <Route path="/show" element={<ShowScreen />} />
-            <Route path="/arrivals" element={<ArrivalsScreen />} />
-            <Route path="/record/:id" element={<RecordScreen />} />
-            <Route path="/record/:id/edit" element={<EditScreen />} />
-            <Route path="/price/pressing/:releaseId" element={<PressingPriceScreen />} />
-            <Route path="/price/:id" element={<PriceCheckScreen />} />
-            <Route path="/settings" element={<SettingsScreen />} />
-            <Route path="/settings/sections" element={<SectionsScreen />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-          <UndoBar />
-          {opening && <OpeningSplash onDone={openingDone} />}
-        </UndoProvider>
+        <GetReadyProvider>
+          <UndoProvider>
+            <Routes>
+              <Route
+                path="/"
+                element={startInShow ? <RedirectOnce to="/show" onDone={() => setStartInShow(false)} /> : <ShelfScreen />}
+              />
+              <Route path="/add" element={<AddScreen />} />
+              <Route path="/want" element={<WantListScreen />} />
+              <Route path="/want/add" element={<AddWantScreen />} />
+              <Route path="/show" element={<ShowScreen />} />
+              <Route path="/arrivals" element={<ArrivalsScreen />} />
+              <Route path="/record/:id" element={<RecordScreen />} />
+              <Route path="/record/:id/edit" element={<EditScreen />} />
+              <Route path="/price/pressing/:releaseId" element={<PressingPriceScreen />} />
+              <Route path="/price/:id" element={<PriceCheckScreen />} />
+              <Route path="/settings" element={<SettingsScreen />} />
+              <Route path="/settings/sections" element={<SectionsScreen />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+            <UndoBar />
+            {opening && <OpeningSplash onDone={openingDone} />}
+          </UndoProvider>
+        </GetReadyProvider>
       </SyncProvider>
     </CurrentShelfProvider>
   );

@@ -14,6 +14,7 @@ import { pullShelf } from '@/data/sync';
 import { addSuggestion, dismissSuggestion } from '@/data/wantActions';
 import { findDuplicate } from '@/domain/recordForm';
 import { normalise } from '@/domain/search';
+import { GetReadyLine } from '@/ui/GetReadyLine';
 import { NEEDS_SIGNAL, messageFor } from '@/ui/useSavedOffer';
 import { SuggestionCard } from '@/ui/SuggestionCard';
 import { useDiscogsDetail } from '@/ui/useDiscogsDetail';
@@ -138,6 +139,7 @@ export function WantListScreen() {
       <h1 className="px-4 pt-2 font-display text-[44px] leading-[44px] tracking-[0.01em]">Want list</h1>
       <SyncNotice />
 
+      <GetReadyLine block />
       <GroupHeading>{`Wanted (${wanted.length})`}</GroupHeading>
       {items !== undefined && wanted.length === 0 ? (
         <p className="px-4 py-4 text-ink-muted">Nothing on your want list yet.</p>

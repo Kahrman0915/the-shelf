@@ -1,14 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BackendProvider } from '@/app/BackendContext';
 import { CurrentShelfProvider } from '@/app/CurrentShelf';
+import { GetReadyProvider } from '@/app/GetReadyContext';
 import { UndoBar, UndoProvider } from '@/app/UndoContext';
 import type { FoundRecord } from '@/data/backend';
 import { db, sectionsFromSet } from '@/data/db';
 import type { ShelfRecord } from '@/data/schema';
+import { PRICE_TTL_MS } from '@/domain/price';
 import { KAHRMANS_NINE, sectionIdFor } from '@/domain/sections';
+import { clockTime } from '@/ui/clockTime';
 import { FakeBackend } from '@/test/fakeBackend';
 import { ShowScreen } from './ShowScreen';
 
@@ -46,15 +49,17 @@ function renderShow() {
   return render(
     <BackendProvider backend={backend}>
       <CurrentShelfProvider value={shelf}>
-        <UndoProvider>
-          <MemoryRouter initialEntries={['/show']}>
-            <Routes>
-              <Route path="/show" element={<ShowScreen />} />
-              <Route path="/price/*" element={<Landed />} />
-            </Routes>
-          </MemoryRouter>
-          <UndoBar />
-        </UndoProvider>
+        <GetReadyProvider>
+          <UndoProvider>
+            <MemoryRouter initialEntries={['/show']}>
+              <Routes>
+                <Route path="/show" element={<ShowScreen />} />
+                <Route path="/price/*" element={<Landed />} />
+              </Routes>
+            </MemoryRouter>
+            <UndoBar />
+          </UndoProvider>
+        </GetReadyProvider>
       </CurrentShelfProvider>
     </BackendProvider>,
   );
@@ -267,6 +272,38 @@ describe('ShowScreen', () => {
       await userEvent.type(box(), 'art blakey');
       expect(await screen.findByText('Not in your collection or want list.')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Bought it' })).toBeInTheDocument();
+    });
+  });
+  describe('the get-ready line', () => {
+    it('reads Not ready, then how far it has got, then how long it lasts', async () => {
+      await db.records.bulkPut([
+        shelved('w1', { status: 'wanted', artist: 'John Coltrane', title: 'Ascension' }),
+        shelved('u1', { wantsUpgrade: true, artist: 'Bill Evans', title: 'Explorations' }),
+      ]);
+      backend.discogsResults = [card(2001, 'John Coltrane', 'Ascension')];
+      let release = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      backend.beforePrices = (call) => (call === 1 ? held : undefined);
+      renderShow();
+      expect(await screen.findByText('Not ready for the sale')).toBeInTheDocument();
+      expect(screen.queryByText('Get ready for the sale')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Get ready' }));
+      expect(await screen.findByText('Getting ready… 1 of 2')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Get ready' })).toBeNull();
+      await act(async () => release());
+      await waitFor(async () => expect(await db.prepared.count()).toBe(2));
+      const earliest = Math.min(...(await db.prepared.toArray()).map((p) => Date.parse(p.fetchedAt)));
+      expect(await screen.findByText(`Ready until ${clockTime(new Date(earliest + PRICE_TTL_MS).toISOString())} · 2 wants`)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Get ready' })).toBeNull();
+    });
+
+    it('is not there with an empty want list', async () => {
+      await db.records.put(shelved('o1', { artist: 'Owned', title: 'Only' }));
+      renderShow();
+      await screen.findByRole('heading', { name: 'At the show' });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(screen.queryByText('Not ready for the sale')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Get ready' })).toBeNull();
     });
   });
 });

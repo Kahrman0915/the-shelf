@@ -44,6 +44,8 @@ export class FakeBackend implements Backend {
   priceCalls: number[][] = [];
   /** What discogsPrices() reports as Discogs' request allowance left. */
   remaining: number | null = null;
+  /** Runs as each discogsPrices() call arrives (after it is logged in `priceCalls`, before it answers), given its 0-based number. It may wait, to see a run mid-way, or flip the switches above. */
+  beforePrices: ((call: number) => Promise<void> | void) | null = null;
   /** What identifyRecord() returns. */
   identified: Identified = { read: { artist: null, title: null, barcode: null, catalog: null, label: null }, match: 'none', results: [] };
   /** What findFunFact() returns, keyed by `${artist}|${title}`; a missing key means no fact found. */
@@ -192,6 +194,7 @@ export class FakeBackend implements Backend {
   async discogsPrices(releaseIds: number[]): Promise<{ prices: Record<number, PriceSet | null>; remaining: number | null }> {
     this.guard();
     this.priceCalls.push([...releaseIds]);
+    await this.beforePrices?.(this.priceCalls.length - 1);
     if (this.pricesFail === 'rate-limited') throw new BackendError(DISCOGS_MESSAGES.busy);
     if (this.pricesFail === 'down') throw new BackendError(DISCOGS_MESSAGES.priceDown);
     if (this.pricesFail === 'seller-settings') throw new BackendError(DISCOGS_MESSAGES.sellerSettings);

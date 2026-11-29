@@ -17,6 +17,7 @@ import { matchFound, roleOf } from '@/domain/matchFound';
 import { collectionTag, showResults } from '@/domain/shelf';
 import { BuyNewSheet } from '@/ui/BuyNewSheet';
 import { FoundCard } from '@/ui/FoundCard';
+import { GetReadyLine } from '@/ui/GetReadyLine';
 import { SpineRow } from '@/ui/SpineRow';
 import { messageFor } from '@/ui/useSavedOffer';
 
@@ -131,7 +132,7 @@ export function ShowScreen() {
         </Button>
       </header>
       <SyncNotice />
-      {/* Get-ready line goes here (Task 8). */}
+      <GetReadyLine />
       <form role="search" onSubmit={(e) => void searchDiscogs(e)}>
         <label className="relative mx-4 mb-4 block">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-ink-muted" />
