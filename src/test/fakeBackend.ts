@@ -81,7 +81,8 @@ export class FakeBackend implements Backend {
     this.shelfFor = { ...o.shelfFor };
     this.recordRows = [...(o.records ?? [])];
     this.ratingRows = [...(o.ratings ?? [])];
-    this.memberList = [...(o.members ?? [])];
+    // Copies, so a change made on this "server" never reaches the test's own objects (or the next test).
+    this.memberList = (o.members ?? []).map((m) => ({ ...m }));
     this.sectionRows = (o.sections ?? []).map((r) => ({ ...r }));
     this.suggestionRows = (o.suggestions ?? []).map((r) => ({ ...r }));
     this.signedIn = o.signedIn ?? null;

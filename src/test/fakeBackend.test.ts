@@ -22,6 +22,14 @@ describe('FakeBackend', () => {
     expect(await b.members(shelf)).toEqual([{ shelfId: shelf, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }]);
   });
 
+  it('changes its own copy of the members it was given, never the test’s objects', async () => {
+    const given = [{ shelfId: SHELF, userId: K, role: 'owner' as const, displayName: 'Kahrman', tracksSpending: true }];
+    const b = new FakeBackend({ members: given });
+    await b.setTracksSpending(K, false);
+    expect((await b.members(SHELF))[0].tracksSpending).toBe(false);
+    expect(given[0].tracksSpending).toBe(true);
+  });
+
   it('keeps who tracks spending, and goes without signal like any write', async () => {
     const b = new FakeBackend({ members: [{ shelfId: SHELF, userId: K, role: 'owner', displayName: 'Kahrman', tracksSpending: true }] });
     await b.setTracksSpending(K, false);

@@ -61,6 +61,8 @@ describe('Shelf settings', () => {
   });
 
   describe('Keep track of what I paid', () => {
+    const pulled = () => waitFor(async () => expect(await db.members.get([SHELF, K.userId])).toBeTruthy());
+
     it('is a 48 px switch, on by default, under On this shelf', async () => {
       renderSettings(backendFor(K));
       const toggle = await screen.findByRole('switch', { name: 'Keep track of what I paid' });
@@ -76,10 +78,11 @@ describe('Shelf settings', () => {
       await userEvent.click(first);
       await waitFor(async () => expect((await db.members.get([SHELF, K.userId]))?.tracksSpending).toBe(false));
       expect((await backend.members(SHELF)).find((m) => m.userId === K.userId)?.tracksSpending).toBe(false);
-      expect(screen.getByRole('switch', { name: 'Keep track of what I paid' })).not.toBeChecked();
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Keep track of what I paid' })).not.toBeChecked());
       expect((await backend.members(SHELF)).find((m) => m.userId === M.userId)?.tracksSpending).toBe(true);
       await userEvent.click(screen.getByRole('switch', { name: 'Keep track of what I paid' }));
       await waitFor(async () => expect((await db.members.get([SHELF, K.userId]))?.tracksSpending).toBe(true));
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Keep track of what I paid' })).toBeChecked());
     });
 
     it('reads a member row from before the switch as on', async () => {
@@ -89,17 +92,19 @@ describe('Shelf settings', () => {
       expect(await screen.findByRole('switch', { name: 'Keep track of what I paid' })).toBeChecked();
     });
 
-    const pulled = () => waitFor(async () => expect(await db.members.get([SHELF, K.userId])).toBeTruthy());
-
     it('is disabled with Needs signal when offline', async () => {
       const backend = backendFor(K);
       renderSettings(backend);
       await screen.findByRole('switch', { name: 'Keep track of what I paid' });
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
-      window.dispatchEvent(new Event('offline'));
-      expect(await screen.findByRole('switch', { name: 'Keep track of what I paid' })).toBeDisabled();
-      expect(screen.getByText('Needs signal')).toBeInTheDocument();
-      delete (navigator as unknown as Record<string, unknown>).onLine;
+      try {
+        window.dispatchEvent(new Event('offline'));
+        expect(await screen.findByRole('switch', { name: 'Keep track of what I paid' })).toBeDisabled();
+        expect(screen.getByText('Needs signal')).toBeInTheDocument();
+      } finally {
+        // Put back jsdom's own navigator.onLine.
+        delete (navigator as unknown as Record<string, unknown>).onLine;
+      }
     });
 
     it('shows the reason inline when the change fails, and leaves the switch as it was', async () => {
