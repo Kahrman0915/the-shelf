@@ -4,8 +4,8 @@
 // so the function checks for a real signed-in user (auth.ts) before it asks Discogs anything.
 import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
 import { signedInUser } from '../_shared/auth.ts';
-import { askDiscogs } from '../_shared/discogs.ts';
-import { cleanQuery } from '../_shared/shape.ts';
+import { searchDiscogsWith } from '../_shared/discogs.ts';
+import { cleanSearch } from '../_shared/shape.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -55,15 +55,21 @@ Deno.serve(async (req) => {
     return json(401, { error: 'not-signed-in' });
   }
 
-  let body: { query?: unknown } = {};
+  let body: unknown = null;
   try {
     body = await req.json();
   } catch {
-    // An unreadable body has no query; cleanQuery(undefined) rejects it below.
+    // An unreadable body asks for nothing; cleanSearch(null) rejects it below.
   }
-  const query = cleanQuery(body?.query);
-  if (query === null) return json(400, { error: 'bad-query' });
+  const search = cleanSearch(body);
+  if (search === null) return json(400, { error: 'bad-query' });
 
-  const { status, body: answer } = await askDiscogs(query, Deno.env.get('DISCOGS_TOKEN'));
+  const { status, body: answer } = await searchDiscogsWith(
+    search.params,
+    Deno.env.get('DISCOGS_TOKEN'),
+    fetch,
+    undefined,
+    search.perPage,
+  );
   return json(status, answer);
 });

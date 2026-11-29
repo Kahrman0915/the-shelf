@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/search.json';
-import { cleanQuery, shapeResults, splitTitle } from './shape';
+import { cleanQuery, cleanSearch, shapeResults, splitTitle } from './shape';
 
 describe('cleanQuery', () => {
   it('trims and accepts 2 to 200 characters', () => {
@@ -92,5 +92,31 @@ describe('shapeResults', () => {
     const entry = (id: number, label: unknown) => ({ id, title: 'Sade - Diamond Life', label });
     const shaped = shapeResults({ results: [entry(1, ['']), entry(2, ['   ']), entry(3, ['  Epic ']), entry(4, [42])] });
     expect(shaped.map((r) => r.label)).toEqual([null, null, 'Epic', null]);
+  });
+});
+
+describe('cleanSearch', () => {
+  it('takes a query', () => {
+    expect(cleanSearch({ query: ' sade ' })).toEqual({ params: { q: 'sade', format: 'Vinyl' }, perPage: 6 });
+  });
+  it('takes artist, title and an optional catalog number', () => {
+    expect(cleanSearch({ artist: 'Bill Evans', title: 'Sunday at the Village Vanguard', catno: 'RLP 9376' })).toEqual({
+      params: { artist: 'Bill Evans', release_title: 'Sunday at the Village Vanguard', catno: 'RLP 9376', format: 'Vinyl' },
+      perPage: 6,
+    });
+    expect(cleanSearch({ artist: ' A ', title: ' B ' })).toEqual({ params: { artist: 'A', release_title: 'B', format: 'Vinyl' }, perPage: 6 });
+  });
+  it('takes a perPage of 6 or 12', () => {
+    expect(cleanSearch({ query: 'sade', perPage: 12 })?.perPage).toBe(12);
+    expect(cleanSearch({ query: 'sade', perPage: 6 })?.perPage).toBe(6);
+  });
+  it('rejects bad input', () => {
+    expect(cleanSearch({ artist: '', title: 'x' })).toBeNull();
+    expect(cleanSearch({ artist: 'x', title: 'y'.repeat(201) })).toBeNull();
+    expect(cleanSearch({ artist: 'x', title: 'y', catno: 'c'.repeat(51) })).toBeNull();
+    expect(cleanSearch({ query: 'sade', perPage: 7 })).toBeNull();
+    expect(cleanSearch({})).toBeNull();
+    expect(cleanSearch(null)).toBeNull();
+    expect(cleanSearch({ query: 'a' })).toBeNull();
   });
 });

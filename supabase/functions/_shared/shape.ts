@@ -36,6 +36,39 @@ export function cleanQuery(raw: unknown): string | null {
   return q.length >= 2 && q.length <= 200 ? q : null;
 }
 
+export type SearchRequest = { params: Record<string, string>; perPage: 6 | 12 };
+
+/** A string trimmed to between `min` and `max` characters, else null. */
+function trimmed(raw: unknown, min: number, max: number): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  return s.length >= min && s.length <= max ? s : null;
+}
+
+/** What discogs-search asks for: `{ query }`, or `{ artist, title, catno? }`, and optionally a perPage of 6 or 12. */
+export function cleanSearch(body: unknown): SearchRequest | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const b = body as Record<string, unknown>;
+  const perPage = b.perPage === undefined ? 6 : b.perPage;
+  if (perPage !== 6 && perPage !== 12) return null;
+
+  if (b.query !== undefined) {
+    const q = cleanQuery(b.query);
+    return q === null ? null : { params: { q, format: 'Vinyl' }, perPage };
+  }
+  const artist = trimmed(b.artist, 1, 200);
+  const title = trimmed(b.title, 1, 200);
+  if (artist === null || title === null) return null;
+  const params: Record<string, string> = { artist, release_title: title };
+  if (b.catno !== undefined) {
+    const catno = trimmed(b.catno, 1, 50);
+    if (catno === null) return null;
+    params.catno = catno;
+  }
+  params.format = 'Vinyl';
+  return { params, perPage };
+}
+
 export function splitTitle(discogsTitle: string): { artist: string; title: string } {
   const at = discogsTitle.indexOf(' - ');
   const rawArtist = at === -1 ? discogsTitle : discogsTitle.slice(0, at);

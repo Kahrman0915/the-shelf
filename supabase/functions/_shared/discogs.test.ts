@@ -33,6 +33,19 @@ describe('askDiscogs', () => {
     expect(init.headers).toEqual({ Authorization: `Discogs token=${TOKEN}`, 'User-Agent': 'TheShelf/1.0 +https://the-shelf-sigma.vercel.app' });
   });
 
+  it('searchDiscogsWith asks for 12 when told to, and the 200 body carries remaining', async () => {
+    const res = new Response(JSON.stringify({ results: [entry] }), { status: 200, headers: { 'X-Discogs-Ratelimit-Remaining': '41' } });
+    const fetchMock = vi.fn().mockResolvedValue(res);
+    const answer = await searchDiscogsWith({ q: 'sade' }, TOKEN, fetchMock, 4_000, 12);
+    expect(fetchMock.mock.calls[0][0]).toContain('&type=release&per_page=12');
+    expect(answer.body).toMatchObject({ remaining: 41 });
+  });
+
+  it('remaining is null when Discogs sends no header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    expect((await searchDiscogsWith({ q: 'sade' }, TOKEN, fetchMock)).body).toMatchObject({ remaining: null });
+  });
+
   it('askDiscogs still searches vinyl by q', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
     await askDiscogs('sade', TOKEN, fetchMock);
