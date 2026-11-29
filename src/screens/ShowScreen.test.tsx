@@ -145,14 +145,15 @@ describe('ShowScreen', () => {
 
     it('a want: the Bill Evans Trio card is tagged Want list and opens the Bill Evans want’s price check', async () => {
       await db.records.put(shelved('00000000-0000-4000-8000-000000000001', { status: 'wanted', artist: 'Bill Evans', title: 'Sunday at the Village Vanguard' }));
-      const found = card(1, 'Bill Evans Trio', 'Sunday at the Village Vanguard');
+      // The live thumbnail shows on the card but isn't kept in the browser's history.
+      const found = { ...card(1, 'Bill Evans Trio', 'Sunday at the Village Vanguard'), thumb: 'https://i.discogs.com/t.jpg' };
       backend.discogsResults = [found];
       renderShow();
       await userEvent.type(box(), 'sunday{Enter}');
       const open = await screen.findByRole('button', { name: /Bill Evans Trio — Sunday at the Village Vanguard/ });
       expect(open).toHaveTextContent('Want list');
       await userEvent.click(open);
-      expect(landed()).toEqual({ pathname: '/price/00000000-0000-4000-8000-000000000001', search: '?q=sunday', state: { pressing: found } });
+      expect(landed()).toEqual({ pathname: '/price/00000000-0000-4000-8000-000000000001', search: '?q=sunday', state: { pressing: { ...found, thumb: null } } });
     });
 
     it('an upgrade: tagged Upgrade, opens that record’s price check', async () => {
@@ -192,14 +193,14 @@ describe('ShowScreen', () => {
     });
 
     it('nothing on the shelf: no tag, opens the pressing with Bought it', async () => {
-      const found = card(5, 'John Coltrane', 'Blue Train');
+      const found = { ...card(5, 'John Coltrane', 'Blue Train'), thumb: 'https://i.discogs.com/t.jpg' };
       backend.discogsResults = [found];
       renderShow();
       await userEvent.type(box(), 'blue train{Enter}');
       const open = await screen.findByRole('button', { name: /John Coltrane — Blue Train/ });
       expect(open).not.toHaveTextContent(/Own it|Want list|Upgrade|In New arrivals/);
       await userEvent.click(open);
-      expect(landed()).toEqual({ pathname: '/price/pressing/5', search: '?q=blue%20train', state: { found, buyable: true } });
+      expect(landed()).toEqual({ pathname: '/price/pressing/5', search: '?q=blue%20train', state: { found: { ...found, thumb: null }, buyable: true } });
     });
 
     it('a slow answer for the old words never shows under the new words', async () => {

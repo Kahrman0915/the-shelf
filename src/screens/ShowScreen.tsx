@@ -102,10 +102,12 @@ export function ShowScreen() {
   function open(card: FoundRecord) {
     const role = roleOf(matchFound(records, card));
     const q = query ? `?q=${encodeURIComponent(query)}` : '';
+    // Navigation state is saved in the browser's history, so the Discogs thumbnail stays out of it.
+    const pressing: FoundRecord = { ...card, thumb: null };
     if (role.record && (role.tag === 'Want list' || role.tag === 'Upgrade')) {
-      navigate(`/price/${role.record.id}${q}`, { state: { pressing: card } });
+      navigate(`/price/${role.record.id}${q}`, { state: { pressing } });
     } else {
-      navigate(`/price/pressing/${card.releaseId}${q}`, { state: { found: card, buyable: role.buyHere } });
+      navigate(`/price/pressing/${card.releaseId}${q}`, { state: { found: pressing, buyable: role.buyHere } });
     }
   }
 
