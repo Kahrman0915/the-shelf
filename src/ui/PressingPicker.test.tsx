@@ -96,9 +96,44 @@ describe('PressingPicker', () => {
     expect(screen.queryByText('Next time, tap Get ready before the sale.')).toBeNull();
   });
 
-  it('a Discogs failure shows its message', async () => {
+  it('a Discogs rate limit says Discogs is busy, with Try again', async () => {
     backend.discogsFails = 'rate-limited';
     setup();
-    expect(await screen.findByText('Too many searches at once. Wait a minute and try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Discogs is busy. Wait a minute and try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('h-12');
+  });
+
+  it('weak signal with pressings fetched ahead lists them', async () => {
+    await savePrepared(db, { recordId: RECORD, pressings: [MONO, STEREO], fetchedAt: new Date().toISOString() });
+    backend.discogsFails = 'down';
+    setup();
+    expect(await screen.findByRole('button', { name: /RLP 9376/ })).toBeInTheDocument();
+    await vi.waitFor(() => expect(backend.discogsCalls).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /RS 9376/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Discogs isn’t responding/)).toBeNull();
+  });
+
+  it('weak signal with nothing fetched ahead says Discogs isn’t responding, and Try again searches again', async () => {
+    backend.discogsFails = 'down';
+    setup();
+    expect(await screen.findByText('Discogs isn’t responding. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/fill it in by hand/)).toBeNull();
+    backend.discogsFails = null;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /RLP 9376/ })).toBeInTheDocument();
+    expect(backend.discogsCalls).toEqual([QUERY, QUERY]);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('after a failure, Enter on the same catalog number searches again', async () => {
+    backend.discogsFails = 'down';
+    setup();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Catalog number' }), 'RLP 9376{Enter}');
+    await vi.waitFor(() => expect(backend.discogsCalls).toHaveLength(2));
+    expect(await screen.findByText('Discogs isn’t responding. Try again.')).toBeInTheDocument();
+    backend.discogsFails = null;
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: /RLP 9376/ })).toBeInTheDocument();
+    expect(backend.discogsCalls).toHaveLength(3);
   });
 });
