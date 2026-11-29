@@ -839,7 +839,7 @@ describe('supabaseBackend().discogsPrices and object queries', () => {
   });
 
   it.each([
-    [401, 'Sign in again to search.'],
+    [401, 'Sign in again to check prices.'],
     [429, DISCOGS_MESSAGES.busy],
     [409, DISCOGS_MESSAGES.sellerSettings],
     [502, DISCOGS_MESSAGES.priceDown],
@@ -852,7 +852,7 @@ describe('supabaseBackend().discogsPrices and object queries', () => {
   it('has no signal when offline, and asks to sign in with no session', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(supabaseBackend(withSession({ access_token: 't' })).discogsPrices([1])).rejects.toThrow(NO_SIGNAL);
-    await expect(supabaseBackend(withSession(null)).discogsPrices([1])).rejects.toThrow('Sign in again to search.');
+    await expect(supabaseBackend(withSession(null)).discogsPrices([1])).rejects.toThrow('Sign in again to check prices.');
   });
 
   it('gives 20 s for up to 2 ids and 60 s for 3', async () => {

@@ -118,11 +118,11 @@ async function callDiscogs(
   name: string,
   body: unknown,
   timeoutMs: number,
-  says: { rateLimited: string; sellerSettings: string; down: string },
+  says: { signIn: string; rateLimited: string; sellerSettings: string; down: string },
 ): Promise<unknown> {
   const { data, error } = await client.auth.getSession();
   if (error) throw new BackendError(offlineLooking(error) ? NO_SIGNAL : error.message);
-  if (!data.session) throw new BackendError('Sign in again to search.');
+  if (!data.session) throw new BackendError(says.signIn);
   const { url, key } = readConfig(import.meta.env as Record<string, string | undefined>);
   let res: Response;
   try {
@@ -138,7 +138,7 @@ async function callDiscogs(
     const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || err instanceof TypeError || (!abortedLooking(err) && offlineLooking(err));
     throw new BackendError(offline ? NO_SIGNAL : says.down);
   }
-  if (res.status === 401) throw new BackendError('Sign in again to search.');
+  if (res.status === 401) throw new BackendError(says.signIn);
   if (res.status === 429) throw new BackendError(says.rateLimited);
   if (res.status === 409) throw new BackendError(says.sellerSettings);
   if (!res.ok) throw new BackendError(says.down);
@@ -365,6 +365,7 @@ export function supabaseBackend(client: SupabaseClient = supabase()): Backend {
       }
       if (opts?.perPage) body.perPage = opts.perPage;
       const res = await callDiscogs(client, 'discogs-search', body, DISCOGS_TIMEOUT_MS, {
+        signIn: 'Sign in again to search.',
         rateLimited: DISCOGS_MESSAGES.rateLimited,
         sellerSettings: DISCOGS_MESSAGES.down,
         down: DISCOGS_MESSAGES.down,
@@ -375,6 +376,7 @@ export function supabaseBackend(client: SupabaseClient = supabase()): Backend {
     async discogsPrices(releaseIds) {
       const timeout = releaseIds.length <= 2 ? DISCOGS_TIMEOUT_MS : DISCOGS_PRICES_LONG_TIMEOUT_MS;
       const res = (await callDiscogs(client, 'discogs-prices', { releaseIds }, timeout, {
+        signIn: 'Sign in again to check prices.',
         rateLimited: DISCOGS_MESSAGES.busy,
         sellerSettings: DISCOGS_MESSAGES.sellerSettings,
         down: DISCOGS_MESSAGES.priceDown,
