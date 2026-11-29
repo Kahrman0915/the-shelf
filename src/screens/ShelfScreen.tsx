@@ -32,13 +32,13 @@ export function ShelfScreen() {
       <header className="flex flex-col gap-4 px-4 pt-[max(3rem,calc(env(safe-area-inset-top)+1.5rem))] pb-6">
         <h1 className="font-display text-[56px] leading-[52px] tracking-[0.01em]">The Shelf</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-5 text-[15px] font-semibold">
+          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-3 text-[15px] font-semibold sm:px-5">
             <Link to="/show">At the show</Link>
           </Button>
-          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-5 text-[15px] font-semibold">
+          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-3 text-[15px] font-semibold sm:px-5">
             <Link to="/want">Want list</Link>
           </Button>
-          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-5 text-[15px] font-semibold">
+          <Button asChild variant="outline" className="h-12 rounded-lg border-[1.5px] border-line-strong bg-transparent px-3 text-[15px] font-semibold sm:px-5">
             <Link to="/add">Add</Link>
           </Button>
           <Button asChild variant="ghost" className="size-12 rounded-lg p-0">
