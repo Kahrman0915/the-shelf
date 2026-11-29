@@ -1,4 +1,5 @@
-import { gradeInfo, type Grade } from './grades';
+import type { PriceSet } from '../../supabase/functions/_shared/prices';
+import { GRADE_KEYS, gradeInfo, type Grade } from './grades';
 
 export const PRICE_FLOOR = 3;
 
@@ -50,4 +51,48 @@ export function parsePrice(raw: string): number | null {
   if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+/** Discogs prices are never shown at or past this age. */
+export const PRICE_TTL_MS = 21_600_000;
+/** Asking at or under this share of the ceiling is a good buy. */
+export const GOOD_BUY_SHARE = 0.75;
+/** Grades a buyer can reasonably pass on. */
+export const MAY_SKIP: readonly Grade[] = ['VG', 'G+', 'G', 'P'];
+
+/** The most worth paying for `grade`, in the set's currency. Sealed is priced as M. Null when Discogs has no price. */
+export function ceilingFor(set: PriceSet, grade: Grade): number | null {
+  const value = set.grades[grade === 'Sealed' ? 'M' : grade];
+  return value === undefined ? null : Math.max(PRICE_FLOOR, Math.round(value));
+}
+
+export type LadderRow = { grade: Grade; label: string; ceiling: number; maySkip: boolean };
+
+/** One row per grade Discogs has a price for, best grade first. */
+export function ladder(set: PriceSet): LadderRow[] {
+  const rows: LadderRow[] = [];
+  for (const grade of GRADE_KEYS) {
+    const ceiling = ceilingFor(set, grade);
+    if (ceiling === null) continue;
+    rows.push({ grade, label: grade === 'Sealed' ? 'Sealed (as M)' : grade, ceiling, maySkip: MAY_SKIP.includes(grade) });
+  }
+  return rows;
+}
+
+export function discogsVerdict(asking: number | null, ceiling: number): Verdict | null {
+  if (asking === null || !Number.isFinite(asking) || asking < 0) return null;
+  if (asking <= ceiling * GOOD_BUY_SHARE) return { tone: 'teal', word: 'Good buy', line: 'Well under what Discogs suggests. Take it.' };
+  if (asking <= ceiling) return { tone: 'bourbon', word: 'Fair', line: 'At or under what Discogs suggests.' };
+  return { tone: 'brick', word: 'Overpriced', line: 'More than it costs online. Haggle or walk.' };
+}
+
+/** True while the prices are younger than six hours. A date that cannot be read is not fresh. */
+export function isFresh(fetchedAt: string, now: number): boolean {
+  const at = Date.parse(fetchedAt);
+  return Number.isFinite(at) && now - at < PRICE_TTL_MS;
+}
+
+/** `$22` for USD, `EUR 22` for anything else. */
+export function formatPrice(n: number, currency: string): string {
+  return currency === 'USD' ? formatMoney(n) : `${currency} ${formatMoney(n).slice(1)}`;
 }
