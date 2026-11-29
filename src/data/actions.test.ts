@@ -5,6 +5,7 @@ import {
   addFound,
   addFunFact,
   addRecord,
+  boughtFound,
   boughtIt,
   boughtNew,
   buyKind,
@@ -112,6 +113,41 @@ describe('boughtIt', () => {
         fields: { discGrade: 'VG', sleeveGrade: 'VG', pricePaid: 8, boughtAt: OLD, wantsUpgrade: true, upgradeNote: 'find a cleaner copy' },
       },
     ]);
+  });
+
+  const PRESSING = { releaseId: 777, label: 'Fantasy', catalog: 'FANTASY 3381', year: 1965, format: 'Vinyl, LP, Album, Mono' };
+  const PRESSING_FIELDS = { label: 'Fantasy', catalog: 'FANTASY 3381', year: 1965, format: 'Vinyl, LP, Album, Mono', discogsReleaseId: 777 };
+
+  it('a want bought with a pressing keeps its facts, and undo puts back the old ones including nulls', () => {
+    const r = want({ label: 'Riverside', catalog: null, year: null, format: 'LP', discogsReleaseId: null });
+    const { postcards, undo } = boughtIt(r, { grade: 'VG+', pricePaid: 15, pressing: PRESSING }, ctx);
+    expect(postcards[0].fields).toEqual({ status: 'new_arrival', boughtAt: NOW, discGrade: 'VG+', pricePaid: 15, ...PRESSING_FIELDS });
+    expect(undo![0].fields).toEqual({
+      status: 'wanted',
+      boughtAt: null,
+      discGrade: 'G',
+      pricePaid: 4,
+      label: 'Riverside',
+      catalog: null,
+      year: null,
+      format: 'LP',
+      discogsReleaseId: null,
+    });
+  });
+
+  it('an upgrade bought with a pressing does the same', () => {
+    const r = upgrade({ label: null, catalog: 'RLP 1', year: 1959, format: null, discogsReleaseId: 5 });
+    const { postcards, undo } = boughtIt(r, { grade: 'NM', pricePaid: 20, pressing: PRESSING }, ctx);
+    expect(postcards[0].fields).toMatchObject({ discGrade: 'NM', wantsUpgrade: false, ...PRESSING_FIELDS });
+    expect(undo![0].fields).toMatchObject({ label: null, catalog: 'RLP 1', year: 1959, format: null, discogsReleaseId: 5, wantsUpgrade: true });
+  });
+
+  it('a null pressing leaves the facts out', () => {
+    const { postcards, undo } = boughtIt(want(), { grade: 'VG+', pricePaid: 15, pressing: null }, ctx);
+    for (const f of ['label', 'catalog', 'year', 'format', 'discogsReleaseId']) {
+      expect(postcards[0].fields).not.toHaveProperty(f);
+      expect(undo![0].fields).not.toHaveProperty(f);
+    }
   });
 
   it('refuses a record that is neither a want nor an upgrade', () => {
@@ -362,6 +398,59 @@ describe('addFound', () => {
 
   it('has an undo that soft-deletes it', () => {
     const { undo } = addFound(found, c);
+    expect(undo).toEqual([{ kind: 'record.patch', shelfId: SHELF, recordId: NEW_ID, userId: ME, createdAt: NOW, fields: { deletedAt: NOW } }]);
+  });
+});
+
+describe('boughtFound', () => {
+  const sections = sectionsFromSet(SHELF, KAHRMANS_NINE, OLD);
+  const c = { ...ctx, shelfId: SHELF, newId: NEW_ID, sections };
+  const found: FoundRecord = {
+    releaseId: 1234567,
+    artist: 'McCoy Tyner',
+    title: 'Forces Of Nature',
+    label: 'Blue Note',
+    catalog: 'BN-LA 1',
+    year: 1994,
+    format: 'Vinyl, LP',
+    country: 'US',
+    genres: ['Jazz'],
+    styles: ['Post Bop'],
+    thumb: 'https://i.discogs.com/thumb.jpg',
+  };
+
+  it('creates a new arrival with the found facts, grade, price and bought time', () => {
+    const { postcards } = boughtFound(found, { grade: 'VG+', pricePaid: 18 }, c);
+    expect(postcards).toHaveLength(1);
+    const [create] = postcards;
+    if (create.kind !== 'record.create') throw new Error('expected record.create');
+    expect(create.fields).toMatchObject({
+      id: NEW_ID,
+      shelfId: SHELF,
+      status: 'new_arrival',
+      artist: 'McCoy Tyner',
+      title: 'Forces Of Nature',
+      label: 'Blue Note',
+      catalog: 'BN-LA 1',
+      year: 1994,
+      format: 'Vinyl, LP',
+      sectionId: JAZZ,
+      discogsReleaseId: 1234567,
+      discGrade: 'VG+',
+      pricePaid: 18,
+      boughtAt: NOW,
+      addedBy: ME,
+    });
+  });
+
+  it('accepts no price paid', () => {
+    const [create] = boughtFound(found, { grade: 'NM', pricePaid: null }, c).postcards;
+    if (create.kind !== 'record.create') throw new Error('expected record.create');
+    expect(create.fields).toMatchObject({ pricePaid: null, discGrade: 'NM' });
+  });
+
+  it('has an undo that soft-deletes it', () => {
+    const { undo } = boughtFound(found, { grade: 'VG+', pricePaid: 18 }, c);
     expect(undo).toEqual([{ kind: 'record.patch', shelfId: SHELF, recordId: NEW_ID, userId: ME, createdAt: NOW, fields: { deletedAt: NOW } }]);
   });
 });

@@ -53,13 +53,38 @@ export function checkRecord(candidate: ShelfRecord): ShelfRecord {
   return parsed.data;
 }
 
-export function boughtIt(r: ShelfRecord, input: { grade: Grade; pricePaid: number | null }, ctx: Ctx): ActionResult {
+/** The pressing a buyer chose on Discogs: the facts Bought it keeps on the record. */
+export type Pressing = Pick<FoundRecord, 'releaseId' | 'label' | 'catalog' | 'year' | 'format'>;
+
+const pressingFields = (p: Pressing): Partial<ShelfRecord> => ({
+  label: p.label,
+  catalog: p.catalog,
+  year: p.year,
+  format: p.format,
+  discogsReleaseId: p.releaseId,
+});
+
+const pressingBefore = (r: ShelfRecord): Partial<ShelfRecord> => ({
+  label: r.label,
+  catalog: r.catalog,
+  year: r.year,
+  format: r.format,
+  discogsReleaseId: r.discogsReleaseId,
+});
+
+export function boughtIt(
+  r: ShelfRecord,
+  input: { grade: Grade; pricePaid: number | null; pressing?: Pressing | null },
+  ctx: Ctx,
+): ActionResult {
   const kind = buyKind(r);
   if (!kind) throw new BackendError('Bought it is only for records on the want list or marked for an upgrade.');
+  const now = input.pressing ? pressingFields(input.pressing) : {};
+  const before = input.pressing ? pressingBefore(r) : {};
   if (kind === 'want') {
     return {
-      postcards: [patchCard(r, ctx, { status: 'new_arrival', boughtAt: ctx.now, discGrade: input.grade, pricePaid: input.pricePaid })],
-      undo: [patchCard(r, ctx, { status: 'wanted', boughtAt: r.boughtAt, discGrade: r.discGrade, pricePaid: r.pricePaid })],
+      postcards: [patchCard(r, ctx, { status: 'new_arrival', boughtAt: ctx.now, discGrade: input.grade, pricePaid: input.pricePaid, ...now })],
+      undo: [patchCard(r, ctx, { status: 'wanted', boughtAt: r.boughtAt, discGrade: r.discGrade, pricePaid: r.pricePaid, ...before })],
     };
   }
   return {
@@ -71,6 +96,7 @@ export function boughtIt(r: ShelfRecord, input: { grade: Grade; pricePaid: numbe
         boughtAt: ctx.now,
         wantsUpgrade: false,
         upgradeNote: null,
+        ...now,
       }),
     ],
     undo: [
@@ -81,6 +107,7 @@ export function boughtIt(r: ShelfRecord, input: { grade: Grade; pricePaid: numbe
         boughtAt: r.boughtAt,
         wantsUpgrade: r.wantsUpgrade,
         upgradeNote: r.upgradeNote,
+        ...before,
       }),
     ],
   };
@@ -162,10 +189,17 @@ export function addRecord(
 /** A record picked from Discogs results: owned, ungraded, only the Discogs facts filled in, undone by soft-delete.
  *  It goes in the shelf's own section that its Discogs genres and styles sort into. */
 export function addFound(found: FoundRecord, ctx: Ctx & { shelfId: string; newId: string; sections: SortableSection[] }): ActionResult {
-  const fields: RecordFields = {
+  const { postcards } = addRecord(foundFields(found, ctx.sections), null, ctx, found.releaseId);
+  const base = { shelfId: ctx.shelfId, recordId: ctx.newId, userId: ctx.me, createdAt: ctx.now };
+  return { postcards, undo: [{ ...base, kind: 'record.patch', fields: { deletedAt: ctx.now } }] };
+}
+
+/** The Discogs facts of a found record as form fields, in the shelf's own section for its genres and styles. */
+function foundFields(found: FoundRecord, sections: SortableSection[]): RecordFields {
+  return {
     artist: found.artist,
     title: found.title,
-    sectionId: sectionFor(found.genres, found.styles, ctx.sections),
+    sectionId: sectionFor(found.genres, found.styles, sections),
     discGrade: null,
     sleeveGrade: null,
     label: found.label,
@@ -180,9 +214,39 @@ export function addFound(found: FoundRecord, ctx: Ctx & { shelfId: string; newId
     valueNote: null,
     pricePaid: null,
   };
-  const { postcards } = addRecord(fields, null, ctx, found.releaseId);
+}
+
+/** A Discogs pressing bought but not on the shelf: a new arrival with the found facts, the grade and the price. Undone by soft-delete. */
+export function boughtFound(
+  found: FoundRecord,
+  input: { grade: Grade; pricePaid: number | null },
+  ctx: Ctx & { shelfId: string; newId: string; sections: SortableSection[] },
+): ActionResult {
+  const checked = checkRecord({
+    ...foundFields(found, ctx.sections),
+    discGrade: input.grade,
+    pricePaid: input.pricePaid,
+    id: ctx.newId,
+    shelfId: ctx.shelfId,
+    status: 'new_arrival',
+    wantsUpgrade: false,
+    upgradeNote: null,
+    discogsReleaseId: found.releaseId,
+    coverPath: null,
+    backPath: null,
+    coverImageUrl: null,
+    boughtAt: ctx.now,
+    importKey: null,
+    addedBy: ctx.me,
+    createdAt: ctx.now,
+    updatedAt: ctx.now,
+    deletedAt: null,
+  });
   const base = { shelfId: ctx.shelfId, recordId: ctx.newId, userId: ctx.me, createdAt: ctx.now };
-  return { postcards, undo: [{ ...base, kind: 'record.patch', fields: { deletedAt: ctx.now } }] };
+  return {
+    postcards: [{ ...base, kind: 'record.create', fields: checked }],
+    undo: [{ ...base, kind: 'record.patch', fields: { deletedAt: ctx.now } }],
+  };
 }
 
 /** Fields the record rules check together: if either half changed, both are sent, so a change from another phone
