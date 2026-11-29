@@ -34,6 +34,8 @@ export class FakeBackend implements Backend {
   discogsFails: 'rate-limited' | 'down' | null = null;
   /** Every query that reached the "server" (under-2-character ones never do). */
   discogsCalls: (string | PressingQuery)[] = [];
+  /** The `perPage` each searchDiscogs() call asked for, in step with `discogsCalls`. */
+  discogsPerPages: (6 | 12 | undefined)[] = [];
   /** What discogsPrices() answers for a release id (null = Discogs has no price). Unknown ids answer null. */
   priceSets = new Map<number, PriceSet | null>();
   /** Makes discogsPrices() fail the way the real one does. */
@@ -175,12 +177,13 @@ export class FakeBackend implements Backend {
     this.guard();
   }
 
-  async searchDiscogs(query: string | PressingQuery, _opts?: { perPage?: 6 | 12 }): Promise<FoundRecord[]> {
+  async searchDiscogs(query: string | PressingQuery, opts?: { perPage?: 6 | 12 }): Promise<FoundRecord[]> {
     if (typeof query === 'string') {
       if (query.trim().length < 2) return [];
     } else if (!query.artist.trim() || !query.title.trim()) return [];
     this.guard();
     this.discogsCalls.push(typeof query === 'string' ? query.trim() : query);
+    this.discogsPerPages.push(opts?.perPage);
     if (this.discogsFails === 'rate-limited') throw new BackendError(DISCOGS_MESSAGES.rateLimited);
     if (this.discogsFails === 'down') throw new BackendError(DISCOGS_MESSAGES.down);
     return this.discogsResults.map((r) => ({ ...r }));

@@ -18,6 +18,7 @@ import { addPhotosTo, PATH_FIELD, PHOTO_SIDES, type Drafts, type PhotoCtx } from
 import type { ShelfRecord } from '@/data/schema';
 import { findDuplicate } from '@/domain/recordForm';
 import { cn } from '@/lib/utils';
+import { FoundCard } from './FoundCard';
 import { PhotoDuplicateDialog } from './PhotoDuplicateDialog';
 import { useReadSleeve } from './useReadSleeve';
 import { joined } from '@/ui/joined';
@@ -505,29 +506,12 @@ export function FindRecord({
           {found.asked && <p className="text-[17px] font-semibold text-ink">{WHICH_PRESSING}</p>}
           <ul className={cn('flex flex-col gap-2', searching && 'opacity-50')}>
             {results.map((r) => {
-              const first = joined([r.year, r.label, r.catalog]);
-              const second = joined([r.format, r.country]);
               const owned = findDuplicate(records.filter((x) => x.status !== 'wanted'), r.artist, r.title) !== null;
               const onWantList = !owned && findDuplicate(records.filter((x) => x.status === 'wanted'), r.artist, r.title) !== null;
+              const tag = owned ? 'Already on the shelf' : onWantList ? (mode === 'want' ? 'Already on your want list' : 'On your want list') : null;
               return (
                 <li key={r.releaseId}>
-                  <button
-                    type="button"
-                    disabled={searching}
-                    onClick={() => (mode === 'want' ? void pickWant(r) : pick(r))}
-                    className="flex min-h-12 w-full items-center gap-3 rounded-lg border-[1.5px] border-line-strong bg-surface-raised p-3 text-left text-ink"
-                  >
-                    {r.thumb && <img src={r.thumb} alt="" className="size-14 flex-none rounded object-cover" />}
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-bold">{`${r.artist} — ${r.title}`}</span>
-                      {first && <span className="text-[15px] leading-[22px] text-ink-muted">{first}</span>}
-                      {second && <span className="text-[15px] leading-[22px] text-ink-muted">{second}</span>}
-                      {owned && <span className="text-[15px] font-semibold leading-[22px] text-bourbon-ink">Already on the shelf</span>}
-                      {onWantList && (
-                        <span className="text-[15px] font-semibold leading-[22px] text-bourbon-ink">{mode === 'want' ? 'Already on your want list' : 'On your want list'}</span>
-                      )}
-                    </span>
-                  </button>
+                  <FoundCard found={r} tag={tag} disabled={searching} onOpen={() => (mode === 'want' ? void pickWant(r) : pick(r))} />
                 </li>
               );
             })}
