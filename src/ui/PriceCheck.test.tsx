@@ -89,6 +89,12 @@ describe('PriceCheck', () => {
     expect(screen.queryByText('Pay up to')).toBeNull();
   });
 
+  it('names a linked pressing by its Discogs release when it has no label, catalog or year', async () => {
+    setup({ initialPressing: { releaseId: 101, label: null, catalog: null, year: null, format: null } });
+    expect(await screen.findByText('$8 for VG+')).toBeInTheDocument();
+    expect(screen.getByText('Discogs release 101')).toBeInTheDocument();
+  });
+
   it('asking 9 at a ceiling of 13 is a good buy', async () => {
     setup({ initialPressing: { releaseId: 101, label: 'Argo', catalog: 'LP-628', year: 1958, format: null } });
     await userEvent.click(await screen.findByRole('radio', { name: 'NM' }));

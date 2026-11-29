@@ -140,7 +140,10 @@ export function PriceCheck({
     <section className="flex flex-col gap-6 rounded-xl bg-surface-raised p-4">
       {pressing ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <span className="text-[15px] leading-[22px] text-ink">{joined([pressing.label, pressing.catalog, pressing.year, pressing.country ?? null])}</span>
+          {/* The priced pressing is always named, even when Discogs knows nothing else about it. */}
+          <span className="text-[15px] leading-[22px] text-ink">
+            {joined([pressing.label, pressing.catalog, pressing.year, pressing.country ?? null]) || `Discogs release ${pressing.releaseId}`}
+          </span>
           <Button variant="outline" className="h-12 rounded-lg px-4 text-[15px] font-semibold" onClick={() => choose(null)}>
             Different pressing
           </Button>
